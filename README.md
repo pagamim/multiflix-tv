@@ -16,7 +16,7 @@ app screen, with the rest of the page hidden and native overlay controls.
 
 - Fixed the Google TV Home recent-row deep link: tapping a title in the MultiFlix recent preview row ("Abertos recentemente") now opens its Details screen. The open request was consumed before the recent-list lookup finished, cancelling the effect; it is now consumed after the lookup.
 - Added a watchdog for provider channels: if the source player opens but does not start playing (no playing state and no progress after 0:00) within 13 seconds, a native card shows **Tentar de novo**, **Escolher outro canal** and **Continuar esperando**. A read-only request URL check detects Cloudflare challenge hosts and shows a specific message; requests are not changed or bypassed. The helper WebView focus is cleared while the card is shown so the first D-pad press selects "Tentar de novo".
-- Release APK: `docs/multiflix-tv.apk` (versionCode 10206, versionName 1.2.6, signed with the MultiFlix release key, SHA-256 `<pending>`); GitHub release: https://github.com/pagamim/multiflix-tv/releases/tag/v1.2.6
+- Release APK: `docs/multiflix-tv.apk` (versionCode 10206, versionName 1.2.6, signed with the MultiFlix release key, SHA-256 `467c01d0f4edf86d80b0c3e37aac78bdea27a4353a6ccc95d9090364ce3c5e72`); GitHub release: https://github.com/pagamim/multiflix-tv/releases/tag/v1.2.6
 
 ## v1.2.5 — Startup crash fix, complete (2026-12-27)
 
