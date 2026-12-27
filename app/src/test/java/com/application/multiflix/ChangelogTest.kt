@@ -29,6 +29,14 @@ class ChangelogTest {
             assertTrue(item.pt.isNotBlank())
             assertTrue(item.en.isNotBlank())
         }
+        val hotfix2 = AppChangelog.noteFor(10205)
+        assertNotNull(hotfix2)
+        assertEquals("1.2.5", hotfix2!!.versionName)
+        assertTrue(hotfix2.items.isNotEmpty())
+        hotfix2.items.forEach { item ->
+            assertTrue(item.pt.isNotBlank())
+            assertTrue(item.en.isNotBlank())
+        }
     }
 
     @Test

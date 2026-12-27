@@ -3,14 +3,26 @@
 All notable changes to MultiFlix TV are listed here. The app shows the same notes in a
 small "Novidades" / "What's new" popup once after each update.
 
-## v1.2.4 — 2026-12-27
+## v1.2.5 — 2026-12-27
 
 ### Fixed
 - Startup crash (`IllegalStateException`: "Reading a state that was created after the
   snapshot was taken or in a snapshot that has not yet been applied") that could close
-  the app on launch. The background TV-provider sync (recent titles) read the Compose
-  language state through `l()` from an IO thread. `l()` now reads Compose state only on
-  the main thread and uses a thread-safe copy on background threads; added `StringsTest`.
+  the app on launch, still present in 1.2.4. Root cause: the global Compose language
+  state (`AppStrings.language`) was first created during the first composition, after
+  the composition snapshot existed; the first `l()` call in the UI then threw.
+  `AppStrings.ensureInitialized()` now creates the state on the main thread in
+  `Application.onCreate()` before any composition, and `l()` falls back to the
+  thread-safe language copy if a Compose state read ever fails. `HealthText` and
+  `CountText` use the thread-safe accessor. Added tests in `StringsTest` and
+  `ChangelogTest`.
+
+## v1.2.4 — 2026-12-27
+
+### Fixed
+- First attempt at the startup crash fix: `l()` no longer reads the Compose language state
+  from background threads (it uses a thread-safe copy there); added `StringsTest`.
+  This did not stop the main-thread crash; the complete fix is in v1.2.5.
 
 ## v1.2.3 — 2026-12-27
 

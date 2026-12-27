@@ -12,11 +12,16 @@ play in the app's native player (Media3 ExoPlayer); channels that the source
 serves only as an external player page open that page's player inside the same
 app screen, with the rest of the page hidden and native overlay controls.
 
-## v1.2.4 — Startup crash fix (2026-12-27)
+## v1.2.5 — Startup crash fix, complete (2026-12-27)
 
-- Fixed an intermittent startup crash (`IllegalStateException` reading Compose snapshot state) that could close the app on launch: the background TV-provider sync for recent titles called `l()` (which reads the Compose language state) from an IO thread. `l()` now reads Compose state only on the main thread and a thread-safe copy elsewhere; added `StringsTest`.
+- Fixed the startup crash for good: the global Compose language state (`AppStrings.language`) is now created on the main thread in `Application.onCreate()` before the first composition (`AppStrings.ensureInitialized()`), so the first `l()` call in the UI cannot read a Compose state that was created after the composition snapshot was taken. `l()` also falls back to the thread-safe language copy if a Compose state read ever fails; `HealthText` and `CountText` use the same accessor. The 1.2.4 change only covered background-thread reads.
 - Includes all v1.2.3 changes below.
-- Release APK: `docs/multiflix-tv.apk` (versionCode 10204, versionName 1.2.4, signed with the MultiFlix release key, SHA-256 `41b227e5810b5cab1b7fad8667aad06882a33eecdcfdcf4e01fd068b86131c82`); GitHub release: https://github.com/pagamim/multiflix-tv/releases/tag/v1.2.4
+- Release APK: `docs/multiflix-tv.apk` (versionCode 10205, versionName 1.2.5, signed with the MultiFlix release key, SHA-256 `<pending>`); GitHub release: https://github.com/pagamim/multiflix-tv/releases/tag/v1.2.5
+
+## v1.2.4 — Startup crash fix, first attempt (2026-12-27)
+
+- `l()` now reads Compose state only on the main thread and a thread-safe copy elsewhere; added `StringsTest`. This did not stop the startup crash (the main-thread "state created after the snapshot" path remained); fixed in v1.2.5.
+- Release: https://github.com/pagamim/multiflix-tv/releases/tag/v1.2.4
 
 ## v1.2.3 — What's new popup, track picker, 1 s hold seek (2026-12-27)
 

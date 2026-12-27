@@ -21,4 +21,15 @@ class StringsTest {
         AppStrings.updateLanguage(AppLanguage.PT)
         assertEquals("pt", l("pt", "en"))
     }
+
+    @Test
+    fun ensureInitializedKeepsTheCurrentLanguage() {
+        AppStrings.updateLanguage(AppLanguage.EN)
+        AppStrings.ensureInitialized()
+        assertEquals(AppLanguage.EN, AppStrings.current())
+        assertEquals("en", l("pt", "en"))
+        AppStrings.updateLanguage(AppLanguage.PT)
+        AppStrings.ensureInitialized()
+        assertEquals(AppLanguage.PT, AppStrings.current())
+    }
 }

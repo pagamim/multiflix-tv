@@ -36,8 +36,8 @@ android {
         applicationId = "com.application.multiflix"
         minSdk = 26
         targetSdk = 35
-        versionCode = (providers.gradleProperty("multiflix.versionCode").orNull ?: "10204").toInt()
-        versionName = providers.gradleProperty("multiflix.versionName").orNull ?: "1.2.4"
+        versionCode = (providers.gradleProperty("multiflix.versionCode").orNull ?: "10205").toInt()
+        versionName = providers.gradleProperty("multiflix.versionName").orNull ?: "1.2.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

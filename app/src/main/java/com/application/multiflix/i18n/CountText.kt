@@ -8,7 +8,7 @@ private val sourceCountRegex = Regex("""^(\d[\d.,]*)\s+(filmes?|s[eé]ries?|tít
  */
 fun localizeSourceCountLabel(label: String?): String? {
     if (label == null) return null
-    if (AppStrings.language != AppLanguage.EN) return label
+    if (AppStrings.current() != AppLanguage.EN) return label
     val match = sourceCountRegex.matchEntire(label.trim()) ?: return label
     val count = match.groupValues[1]
     val noun = match.groupValues[2].lowercase()

@@ -2,6 +2,7 @@ package com.application.multiflix
 
 import android.app.Application
 import com.application.multiflix.di.AppContainer
+import com.application.multiflix.i18n.AppStrings
 import com.application.multiflix.work.WorkScheduler
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
@@ -13,6 +14,8 @@ class MultiFlixApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Create the global Compose language state before any composition snapshot exists.
+        AppStrings.ensureInitialized()
         container = AppContainer(this)
         // WorkManager startup does disk I/O; keep it off the first-frame path.
         container.applicationScope.launch {

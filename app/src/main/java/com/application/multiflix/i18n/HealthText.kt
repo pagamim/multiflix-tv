@@ -118,7 +118,7 @@ private fun translateHealthMessage(message: String, toEnglish: Boolean): String 
 
 /** Returns a saved health message in the active app language. */
 fun localizeHealthMessage(message: String): String {
-    val toEnglish = AppStrings.language == AppLanguage.EN
+    val toEnglish = AppStrings.current() == AppLanguage.EN
     if (toEnglish) {
         if (message.startsWith("ERRO: ")) {
             return "ERROR: " + localizeHealthMessage(message.removePrefix("ERRO: "))
@@ -144,7 +144,7 @@ fun localizeLastStatus(status: String?): String {
         val prefix = status.substring(0, separator)
         if (prefix.all { it in 'A'..'Z' || it == '_' }) {
             val message = status.substring(separator + 2)
-            return "$prefix: ${translateHealthMessage(message, AppStrings.language == AppLanguage.EN)}"
+            return "$prefix: ${translateHealthMessage(message, AppStrings.current() == AppLanguage.EN)}"
         }
     }
     return localizeHealthMessage(status)
