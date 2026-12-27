@@ -83,6 +83,10 @@ class SourceStreamSession(
     private val _embedTracks = MutableStateFlow(EmbedTracks())
     val embedTracks: StateFlow<EmbedTracks> = _embedTracks.asStateFlow()
 
+    /** True when a request URL of the current embed load points at a Cloudflare challenge host. */
+    private val _embedChallenge = MutableStateFlow(false)
+    val embedChallenge: StateFlow<Boolean> = _embedChallenge.asStateFlow()
+
     private var replyProxy: JavaScriptReplyProxy? = null
 
     /** Reply proxy of the frame that owns the main video (media commands go to that frame). */
@@ -148,6 +152,9 @@ class SourceStreamSession(
                 isFocusable = false
                 isFocusableInTouchMode = false
                 descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                container.isFocusable = false
+                container.isFocusableInTouchMode = false
+                container.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                 setBackgroundColor(android.graphics.Color.BLACK)
                 webChromeClient = object : WebChromeClient() {
                     override fun onPermissionRequest(request: PermissionRequest?) {
@@ -170,6 +177,23 @@ class SourceStreamSession(
                             return uri.host?.lowercase() !in allowedMainHosts
                         }
                         return scheme != "https" && scheme != "about"
+                    }
+
+                    // Read-only observation of the request URL host/path; the request is
+                    // returned unchanged (null = continue normally). Used only to explain a
+                    // provider that stays black because of a Cloudflare challenge.
+                    override fun shouldInterceptRequest(
+                        view: WebView?,
+                        request: WebResourceRequest?
+                    ): WebResourceResponse? {
+                        val uri = request?.url
+                        if (uri != null && isCloudflareChallengeUrl(uri.host, uri.path)) {
+                            if (!_embedChallenge.value) {
+                                Log.d(TAG, "challenge host detected host=${uri.host}")
+                                _embedChallenge.value = true
+                            }
+                        }
+                        return null
                     }
 
                     override fun onReceivedError(
@@ -201,6 +225,10 @@ class SourceStreamSession(
                             Log.d(TAG, "http error $code for $uri")
                             failOptions(l("A fonte do player respondeu HTTP $code.", "The player source returned HTTP $code."))
                         }
+                    }
+
+                    override fun onPageFinished(view: WebView?, url: String?) {
+                        clearPageFocus()
                     }
 
                     override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
@@ -271,15 +299,35 @@ class SourceStreamSession(
         }
     }
 
+    /**
+     * Keeps the hidden helper page out of Android focus so D-pad keys always reach the Compose
+     * player UI. WebView can re-enable focus when content loads, so call this when overlays open.
+     */
+    fun clearPageFocus() {
+        if (!supported) return
+        runCatching {
+            webView.isFocusable = false
+            webView.isFocusableInTouchMode = false
+            webView.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            container.isFocusable = false
+            container.isFocusableInTouchMode = false
+            container.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            if (webView.isFocused) webView.clearFocus()
+            if (container.isFocused) container.clearFocus()
+        }
+    }
+
     /** Enables images only while the source's own player is on screen. */
     fun setEmbedMode(active: Boolean) {
         if (!supported) return
         runCatching { webView.settings.blockNetworkImage = !active }
+        clearPageFocus()
     }
 
     /** Makes the source's player frame fill the page (hides the rest of the page). */
     fun showSourceStage() {
         if (!supported) return
+        clearPageFocus()
         runCatching {
             webView.evaluateJavascript(
                 "(function(){try{return !!(window.__pftShowStage&&window.__pftShowStage());}catch(e){return false;}})()",
@@ -293,9 +341,11 @@ class SourceStreamSession(
      * handler as the site). The source page then mounts the provider's player inside its frame.
      */
     fun startEmbed(channelId: String) {
+        clearPageFocus()
         _embedPlaying.value = false
         _embedStatus.value = null
         _embedTracks.value = EmbedTracks()
+        _embedChallenge.value = false
         mediaProxy = null
         val proxy = replyProxy
         if (proxy == null) {
@@ -332,6 +382,7 @@ class SourceStreamSession(
         _embedPlaying.value = false
         _embedStatus.value = null
         _embedTracks.value = EmbedTracks()
+        _embedChallenge.value = false
         mediaProxy = null
         _embedState.value = EmbedState.Idle
         val proxy = replyProxy ?: return
@@ -349,6 +400,7 @@ class SourceStreamSession(
         _embedPlaying.value = false
         _embedStatus.value = null
         _embedTracks.value = EmbedTracks()
+        _embedChallenge.value = false
         mediaProxy = null
         _embedState.value = EmbedState.Idle
         _options.value = StreamOptionsState.Loading
@@ -420,6 +472,7 @@ class SourceStreamSession(
         _embedPlaying.value = false
         _embedStatus.value = null
         _embedTracks.value = EmbedTracks()
+        _embedChallenge.value = false
         mediaProxy = null
         val snapshot = pending.values.toList()
         pending.clear()

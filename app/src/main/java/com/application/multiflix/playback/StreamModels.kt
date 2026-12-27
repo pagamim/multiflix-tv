@@ -247,6 +247,36 @@ internal fun allowsAutoStartTap(embedUrl: String): Boolean {
     return !host.contains("streambetter") && !host.contains("cloudflare")
 }
 
+/** A provider player that shows no playback evidence for this long gets the warning card. */
+internal const val EMBED_WATCHDOG_MS = 13_000L
+
+/**
+ * True when the provider player reported the main video playing or real progress (position > 0).
+ * A status paused at 0:00 only means the player loaded its duration; the video never started.
+ */
+internal fun embedHasPlaybackEvidence(playing: Boolean, status: EmbedStatus?): Boolean =
+    playing || (status != null && status.positionSeconds > 0.0)
+
+/** Watchdog decision: the embed player is mounted but has no playback evidence yet. */
+internal fun embedWatchdogDue(
+    ready: Boolean,
+    hasEvidence: Boolean,
+    elapsedMs: Long,
+    dismissed: Boolean
+): Boolean = ready && !hasEvidence && !dismissed && elapsedMs >= EMBED_WATCHDOG_MS
+
+/**
+ * Read-only Cloudflare challenge detection from the request URL (host and path only; the
+ * request itself is never changed or blocked), used to explain why a provider stayed black.
+ */
+internal fun isCloudflareChallengeUrl(host: String?, path: String?): Boolean {
+    val h = host?.trim()?.lowercase()?.trimEnd('.') ?: ""
+    if (h == "challenges.cloudflare.com" || h.endsWith(".challenges.cloudflare.com")) return true
+    if (h == "challenge-platform.com" || h.endsWith(".challenge-platform.com")) return true
+    val p = path?.lowercase().orEmpty()
+    return p.contains("/cdn-cgi/challenge-platform")
+}
+
 /** Mirrors the source player's own player detection: HLS, progressive MP4, or an external embed. */
 fun streamKindOf(url: String): StreamKind {
     val lower = url.lowercase(Locale.ROOT)

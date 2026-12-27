@@ -59,9 +59,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
@@ -106,8 +108,11 @@ import com.application.multiflix.playback.EmbedExtraAction
 import com.application.multiflix.playback.EmbedState
 import com.application.multiflix.playback.EmbedTracks
 import com.application.multiflix.i18n.l
+import com.application.multiflix.playback.EMBED_WATCHDOG_MS
 import com.application.multiflix.playback.allowsAutoStartTap
 import com.application.multiflix.playback.embedExtraActions
+import com.application.multiflix.playback.embedHasPlaybackEvidence
+import com.application.multiflix.playback.embedWatchdogDue
 import com.application.multiflix.playback.ResolvedStream
 import com.application.multiflix.playback.SEEK_FINE_STEP_SECONDS
 import com.application.multiflix.playback.SEEK_STEP_SECONDS
@@ -216,6 +221,7 @@ fun InAppPlayerScreen(
     val embedPlaying by sessionState(session, session.embedPlaying)
     val embedStatus by sessionState(session, session.embedStatus)
     val embedTracks by sessionState(session, session.embedTracks)
+    val embedChallenge by sessionState(session, session.embedChallenge)
     val options = (optionsState as? StreamOptionsState.Ready)?.languages.orEmpty()
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -270,16 +276,23 @@ fun InAppPlayerScreen(
     var pendingAutoPlay by remember { mutableStateOf<AutoPlayPrefs?>(null) }
     var startingNext by remember { mutableStateOf<String?>(null) }
     var autoStartEmbed by remember { mutableStateOf(false) }
+    var embedWatchdogVisible by remember { mutableStateOf(false) }
+    var embedWatchdogDismissed by remember { mutableStateOf(false) }
+    var watchdogHasFocus by remember { mutableStateOf(false) }
     val touch = remember { EmbedTouchState() }
 
     val rootFocus = remember { FocusRequester() }
     val playPauseFocus = remember { FocusRequester() }
     val overlayFocus = remember { FocusRequester() }
+    val watchdogFocus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
 
     val activeLanguage = options.firstOrNull { it.id == activeLanguageId } ?: options.firstOrNull()
     val isEmbed = playback?.stream?.kind == StreamKind.EMBED
     val nativeActive = playback != null && !isEmbed
-    val embedRunning = isEmbed && overlay == PlayerOverlay.NONE && embedState !is EmbedState.Failed && !ended
+    val embedActive = isEmbed && overlay == PlayerOverlay.NONE && embedState !is EmbedState.Failed && !ended
+    val embedWatchdogShowing = embedWatchdogVisible && embedActive
+    val embedRunning = embedActive && !embedWatchdogShowing
     val focusOnRoot = embedRunning ||
         (nativeActive && overlay == PlayerOverlay.NONE && !controlsVisible && mediaError == null && !ended)
 
@@ -455,9 +468,40 @@ fun InAppPlayerScreen(
     }
 
     LaunchedEffect(mediaError, embedState, isEmbed) {
-        if (mediaError != null || (isEmbed && embedState is EmbedState.Failed)) {
-            delay(160)
+        val wantFocus = mediaError != null || (isEmbed && embedState is EmbedState.Failed)
+        if (!wantFocus) return@LaunchedEffect
+        repeat(4) { attempt ->
+            if (isEmbed) session.clearPageFocus()
+            delay(if (attempt == 0) 160 else 200)
             runCatching { overlayFocus.requestFocus() }
+        }
+    }
+
+    // Watchdog card: take real key focus, clear the helper WebView focus and retry until the
+    // first card button is focused so the first D-pad press never goes to the wrong button.
+    LaunchedEffect(embedWatchdogShowing) {
+        if (!embedWatchdogShowing) {
+            watchdogHasFocus = false
+            return@LaunchedEffect
+        }
+        session.clearPageFocus()
+        repeat(8) { attempt ->
+            delay(if (attempt == 0) 140 else 220)
+            val requested = runCatching { watchdogFocus.requestFocus() }
+            if (requested.isFailure) {
+                Log.d("PFTPlayer", "watchdog focus request failed: ${requested.exceptionOrNull()?.message}")
+            }
+            delay(60)
+            if (!watchdogHasFocus) {
+                runCatching { focusManager.moveFocus(FocusDirection.Right) }
+                delay(60)
+            }
+            if (!watchdogHasFocus) {
+                runCatching { focusManager.moveFocus(FocusDirection.Next) }
+                delay(60)
+            }
+            Log.d("PFTPlayer", "watchdog focus attempt=$attempt ok=$watchdogHasFocus")
+            if (watchdogHasFocus) return@LaunchedEffect
         }
     }
 
@@ -733,6 +777,33 @@ fun InAppPlayerScreen(
         if (!embedPlaying) autoStartEmbed = false
     }
 
+    LaunchedEffect(isEmbed, embedState, playback?.channel?.id) {
+        if (!isEmbed || embedState !is EmbedState.Ready) embedWatchdogVisible = false
+    }
+
+    // Dead / Cloudflare-blocked provider watchdog: the source page mounted the provider
+    // player, but its main video reports no playback evidence. After 13 s show the native
+    // card so the user can retry, choose another channel or keep waiting.
+    LaunchedEffect(
+        session, playback?.stream?.url, playback?.channel?.id, isEmbed, embedRunning,
+        embedState, embedPlaying, embedStatus, embedWatchdogDismissed
+    ) {
+        if (!isEmbed || !embedRunning || embedState !is EmbedState.Ready) return@LaunchedEffect
+        if (embedWatchdogDismissed) return@LaunchedEffect
+        if (embedHasPlaybackEvidence(embedPlaying, embedStatus)) return@LaunchedEffect
+        val startedAt = SystemClock.uptimeMillis()
+        delay(EMBED_WATCHDOG_MS)
+        if (embedWatchdogDue(
+                ready = embedState is EmbedState.Ready,
+                hasEvidence = embedHasPlaybackEvidence(embedPlaying, embedStatus),
+                elapsedMs = SystemClock.uptimeMillis() - startedAt,
+                dismissed = embedWatchdogDismissed
+            )
+        ) {
+            embedWatchdogVisible = true
+        }
+    }
+
     fun startPlayback(
         language: StreamLanguage,
         channel: StreamChannel,
@@ -752,6 +823,8 @@ fun InAppPlayerScreen(
         durationMs = 0L
         resolveError = null
         overlay = PlayerOverlay.NONE
+        embedWatchdogVisible = false
+        embedWatchdogDismissed = false
         autoStartEmbed = autoStart && stream.kind == StreamKind.EMBED
         if (stream.kind == StreamKind.EMBED) {
             cancelEmbedTouch()
@@ -805,6 +878,8 @@ fun InAppPlayerScreen(
         okKeyboardTick++
         cursorVisible = false
         autoStartEmbed = false
+        embedWatchdogVisible = false
+        embedWatchdogDismissed = false
         playback = null
     }
 
@@ -910,6 +985,8 @@ fun InAppPlayerScreen(
         okKeyboardHeld = false
         okKeyboardTick++
         autoStartEmbed = false
+        embedWatchdogVisible = false
+        embedWatchdogDismissed = false
         pendingAutoPlay = prefs
         startingNext = next.title
         currentAction = next.action
@@ -1039,8 +1116,7 @@ fun InAppPlayerScreen(
             .focusRequester(rootFocus)
             .focusable(enabled = focusOnRoot)
             .onPreviewKeyEvent { event ->
-                val embedKey = playback?.stream?.kind == StreamKind.EMBED && overlay == PlayerOverlay.NONE &&
-                    embedState !is EmbedState.Failed && !ended
+                val embedKey = embedRunning
                 val nativeKey = playback != null && playback?.stream?.kind != StreamKind.EMBED &&
                     overlay == PlayerOverlay.NONE && !controlsVisible && mediaError == null && !ended
                 if (!embedKey && !nativeKey) return@onPreviewKeyEvent false
@@ -1646,6 +1722,86 @@ fun InAppPlayerScreen(
                                 weight = FontWeight.Medium,
                                 color = Color(0xFFE6EAF2)
                             )
+                        }
+                    }
+                    if (embedWatchdogShowing) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color(0xB305070C)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .widthIn(max = 760.dp)
+                                    .padding(horizontal = 20.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(MultiFlixColors.Surface)
+                                    .border(1.dp, MultiFlixColors.Outline, RoundedCornerShape(18.dp))
+                                    .padding(22.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                AppText(
+                                    text = l("O canal não começou a tocar", "This channel did not start playing"),
+                                    size = 20.sp,
+                                    weight = FontWeight.Black,
+                                    textAlign = TextAlign.Center
+                                )
+                                AppText(
+                                    text = if (embedChallenge) {
+                                        l(
+                                            "O provedor pediu uma verificação do navegador (Cloudflare) e não liberou o vídeo. Tente de novo ou escolha outro canal.",
+                                            "The provider asked for a browser check (Cloudflare) and did not release the video. Try again or choose another channel."
+                                        )
+                                    } else {
+                                        l(
+                                            "A fonte abriu o player, mas o vídeo não começou em ${EMBED_WATCHDOG_MS / 1000} segundos. O canal pode estar fora do ar ou bloqueado.",
+                                            "The source opened the player, but the video did not start within ${EMBED_WATCHDOG_MS / 1000} seconds. The channel may be down or blocked."
+                                        )
+                                    },
+                                    size = 13.sp,
+                                    color = MultiFlixColors.TextSecondary,
+                                    textAlign = TextAlign.Center,
+                                    lineHeight = 19.sp
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    AppButton(
+                                        text = l("Tentar de novo", "Try again"),
+                                        onClick = {
+                                            embedWatchdogVisible = false
+                                            embedWatchdogDismissed = false
+                                            autoStartEmbed = false
+                                            session.showSourceStage()
+                                            session.startEmbed(current.channel.id)
+                                        },
+                                        icon = Icons.Filled.Refresh,
+                                        style = ButtonStyle.PRIMARY,
+                                        focusRequester = watchdogFocus,
+                                        onFocusedChange = { watchdogHasFocus = it }
+                                    )
+                                    AppButton(
+                                        text = l("Escolher outro canal", "Choose another channel"),
+                                        onClick = {
+                                            embedWatchdogVisible = false
+                                            embedWatchdogDismissed = false
+                                            returnToPicker()
+                                        },
+                                        style = ButtonStyle.SECONDARY
+                                    )
+                                    AppButton(
+                                        text = l("Continuar esperando", "Keep waiting"),
+                                        onClick = {
+                                            embedWatchdogVisible = false
+                                            embedWatchdogDismissed = true
+                                        },
+                                        style = ButtonStyle.SECONDARY
+                                    )
+                                }
+                            }
                         }
                     }
                 }

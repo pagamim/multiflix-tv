@@ -259,8 +259,11 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 } catch (_: Exception) {
                     null
                 }
-                if (!force && age != null && age < HOME_FRESH_WINDOW_MS) return@launch
+                val shouldFetch = force || age == null || age >= HOME_FRESH_WINDOW_MS
+                android.util.Log.d("PFTRefresh", "home signal ageMs=$age fetch=$shouldFetch")
+                if (!shouldFetch) return@launch
                 val data = content.refreshHome()
+                android.util.Log.d("PFTRefresh", "home refreshed rows=${data.rows.size} featured=${data.featured.size}")
                 if (request == homeRequestId) {
                     homeData.value = data
                     homeError.value = null

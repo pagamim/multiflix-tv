@@ -127,7 +127,8 @@ fun AppButton(
     icon: ImageVector? = null,
     style: ButtonStyle = ButtonStyle.SECONDARY,
     enabled: Boolean = true,
-    focusRequester: FocusRequester? = null
+    focusRequester: FocusRequester? = null,
+    onFocusedChange: ((Boolean) -> Unit)? = null
 ) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused) 1.04f else 1f, tween(140), label = "buttonScale")
@@ -174,7 +175,10 @@ fun AppButton(
                 scaleY = scale
             }
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .onFocusChanged { focused = it.isFocused && enabled }
+            .onFocusChanged {
+                focused = it.isFocused && enabled
+                onFocusedChange?.invoke(it.isFocused && enabled)
+            }
             .clip(shape)
             .background(if (enabled) container else MultiFlixColors.Surface.copy(alpha = 0.45f))
             .border(if (focused) 2.dp else 1.dp, borderColor, shape)

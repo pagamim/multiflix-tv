@@ -3,6 +3,23 @@
 All notable changes to MultiFlix TV are listed here. The app shows the same notes in a
 small "Novidades" / "What's new" popup once after each update.
 
+## v1.2.6 — 2026-12-27
+
+### Fixed
+- Recently-watched preview row deep link on Google TV Home: tapping a tile now opens the
+  title's Details screen. `MultiFlixRoot` consumed the open request before suspending on
+  `observeRecent().first()`, so changing the state cancelled the effect; it now looks up
+  the item first (rethrowing `CancellationException`) and consumes the request after.
+- Watchdog card focus: the helper WebView focus is cleared while the card is shown, so
+  the first D-pad press selects "Tentar de novo" instead of landing on the wrong control.
+
+### Added
+- Stuck/dead provider watchdog for embed channels: after 13 seconds with the provider
+  player mounted but no playback evidence (not playing and no progress after 0:00), the
+  app shows a native card with "Tentar de novo / Escolher outro canal / Continuar
+  esperando". Read-only request URL observation detects Cloudflare challenge hosts for a
+  clearer message; requests are not changed or blocked.
+
 ## v1.2.5 — 2026-12-27
 
 ### Fixed

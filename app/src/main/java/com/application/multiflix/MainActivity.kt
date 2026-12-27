@@ -2,6 +2,7 @@ package com.application.multiflix
 
 import android.content.Intent
 import android.os.Bundle
+import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -57,6 +58,7 @@ class MainActivity : ComponentActivity() {
     private fun handleWatchNextIntent(intent: Intent?) {
         val id = intent?.getStringExtra(EXTRA_WATCH_NEXT_ITEM_ID)?.trim().orEmpty()
         if (id.isEmpty()) return
+        Log.d("MultiFlixWatchNext", "intent open id=$id")
         (application as MultiFlixApp).container.openFromWatchNext(id)
         intent?.removeExtra(EXTRA_WATCH_NEXT_ITEM_ID)
     }

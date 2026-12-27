@@ -20,6 +20,20 @@ data class ReleaseNote(
 object AppChangelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 10206,
+            versionName = "1.2.6",
+            items = listOf(
+                ChangelogItem(
+                    "Corrigida a abertura de títulos recentes a partir do ecrã inicial da Google TV.",
+                    "Fixed opening recently watched titles from the Google TV home screen."
+                ),
+                ChangelogItem(
+                    "Se um canal não começar a tocar em 13 segundos, aparece um aviso para tentar de novo, escolher outro canal ou continuar esperando.",
+                    "If a channel does not start playing within 13 seconds, a warning offers to try again, choose another channel or keep waiting."
+                )
+            )
+        ),
+        ReleaseNote(
             versionCode = 10205,
             versionName = "1.2.5",
             items = listOf(

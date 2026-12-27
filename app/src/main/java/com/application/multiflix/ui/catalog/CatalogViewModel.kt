@@ -129,14 +129,16 @@ class CatalogViewModel(
     /** Quietly refreshes the first page when its cached copy is stale; never shows a spinner. */
     private fun refreshFirstPageInBackground() {
         val current = _state.value
-        if (current.isLoading || current.isLoadingMore || current.page > 2 || current.query.isNotBlank() ||
+        val skip = current.isLoading || current.isLoadingMore || current.page > 2 || current.query.isNotBlank() ||
             current.service != null
-        ) return
+        android.util.Log.d("PFTRefresh", "catalog signal page=${current.page} skip=$skip")
+        if (skip) return
         val id = requestId
         val snapshot = snapshotFrom(current)
         viewModelScope.launch {
             try {
                 val result = loadFromSource(snapshot, 1)
+                android.util.Log.d("PFTRefresh", "catalog refreshed items=${result.items.size}")
                 if (id != requestId) return@launch
                 if (snapshot.sort.needsHomeSignals || _state.value.sort.needsHomeSignals) ensureSortSignals()
                 if (id != requestId) return@launch

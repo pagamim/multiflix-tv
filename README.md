@@ -12,6 +12,12 @@ play in the app's native player (Media3 ExoPlayer); channels that the source
 serves only as an external player page open that page's player inside the same
 app screen, with the rest of the page hidden and native overlay controls.
 
+## v1.2.6 — Recently-watched tile fix and stuck-channel watchdog (2026-12-27)
+
+- Fixed the Google TV Home recent-row deep link: tapping a title in the MultiFlix recent preview row ("Abertos recentemente") now opens its Details screen. The open request was consumed before the recent-list lookup finished, cancelling the effect; it is now consumed after the lookup.
+- Added a watchdog for provider channels: if the source player opens but does not start playing (no playing state and no progress after 0:00) within 13 seconds, a native card shows **Tentar de novo**, **Escolher outro canal** and **Continuar esperando**. A read-only request URL check detects Cloudflare challenge hosts and shows a specific message; requests are not changed or bypassed. The helper WebView focus is cleared while the card is shown so the first D-pad press selects "Tentar de novo".
+- Release APK: `docs/multiflix-tv.apk` (versionCode 10206, versionName 1.2.6, signed with the MultiFlix release key, SHA-256 `<pending>`); GitHub release: https://github.com/pagamim/multiflix-tv/releases/tag/v1.2.6
+
 ## v1.2.5 — Startup crash fix, complete (2026-12-27)
 
 - Fixed the startup crash for good: the global Compose language state (`AppStrings.language`) is now created on the main thread in `Application.onCreate()` before the first composition (`AppStrings.ensureInitialized()`), so the first `l()` call in the UI cannot read a Compose state that was created after the composition snapshot was taken. `l()` also falls back to the thread-safe language copy if a Compose state read ever fails; `HealthText` and `CountText` use the same accessor. The 1.2.4 change only covered background-thread reads.

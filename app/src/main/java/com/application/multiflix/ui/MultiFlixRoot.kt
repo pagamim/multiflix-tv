@@ -226,13 +226,20 @@ fun MultiFlixRoot() {
         }
     }
 
-    // Opened from a Watch Next tile on the TV home screen: show the title details.
+    // Opened from a Watch Next / recently watched tile on the TV home screen: show the title details.
     LaunchedEffect(watchNextOpenId) {
         val id = watchNextOpenId ?: return@LaunchedEffect
-        container.consumeWatchNextOpen()
-        val item = runCatching {
+        // Read the recent list before clearing the request: changing the request state first
+        // would cancel this effect (key change) while the Room query is still suspended.
+        val item = try {
             container.libraryRepository.observeRecent().first().firstOrNull { it.item.id == id }?.item
-        }.getOrNull()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        container.consumeWatchNextOpen()
+        android.util.Log.d("MultiFlixWatchNext", "open request id=$id found=${item != null}")
         if (item != null) {
             stack.forEach { it.store.clear() }
             val homeId = nextEntryId
