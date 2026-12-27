@@ -16,7 +16,7 @@ app screen, with the rest of the page hidden and native overlay controls.
 
 - Fixed the startup crash for good: the global Compose language state (`AppStrings.language`) is now created on the main thread in `Application.onCreate()` before the first composition (`AppStrings.ensureInitialized()`), so the first `l()` call in the UI cannot read a Compose state that was created after the composition snapshot was taken. `l()` also falls back to the thread-safe language copy if a Compose state read ever fails; `HealthText` and `CountText` use the same accessor. The 1.2.4 change only covered background-thread reads.
 - Includes all v1.2.3 changes below.
-- Release APK: `docs/multiflix-tv.apk` (versionCode 10205, versionName 1.2.5, signed with the MultiFlix release key, SHA-256 `<pending>`); GitHub release: https://github.com/pagamim/multiflix-tv/releases/tag/v1.2.5
+- Release APK: `docs/multiflix-tv.apk` (versionCode 10205, versionName 1.2.5, signed with the MultiFlix release key, SHA-256 `31d4ac5cff0d15e672c87ced93ee9d929c4336b6ff071e532da0b1cd682e072d`); GitHub release: https://github.com/pagamim/multiflix-tv/releases/tag/v1.2.5
 
 ## v1.2.4 — Startup crash fix, first attempt (2026-12-27)
 
