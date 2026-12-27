@@ -16,7 +16,7 @@ app screen, with the rest of the page hidden and native overlay controls.
 
 - Fixed an intermittent startup crash (`IllegalStateException` reading Compose snapshot state) that could close the app on launch: the background TV-provider sync for recent titles called `l()` (which reads the Compose language state) from an IO thread. `l()` now reads Compose state only on the main thread and a thread-safe copy elsewhere; added `StringsTest`.
 - Includes all v1.2.3 changes below.
-- Release APK: `docs/multiflix-tv.apk` (versionCode 10204, versionName 1.2.4, signed with the MultiFlix release key); GitHub release: https://github.com/pagamim/multiflix-tv/releases/tag/v1.2.4
+- Release APK: `docs/multiflix-tv.apk` (versionCode 10204, versionName 1.2.4, signed with the MultiFlix release key, SHA-256 `41b227e5810b5cab1b7fad8667aad06882a33eecdcfdcf4e01fd068b86131c82`); GitHub release: https://github.com/pagamim/multiflix-tv/releases/tag/v1.2.4
 
 ## v1.2.3 — What's new popup, track picker, 1 s hold seek (2026-12-27)
 
