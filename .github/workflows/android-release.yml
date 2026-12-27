@@ -1,0 +1,106 @@
+name: Android Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Compute version
+        id: version
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            MAJOR="${BASH_REMATCH[1]}"
+            MINOR="${BASH_REMATCH[2]}"
+            PATCH="${BASH_REMATCH[3]}"
+          else
+            MAJOR=1
+            MINOR=2
+            PATCH="${GITHUB_RUN_NUMBER:-0}"
+          fi
+          CODE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
+          NAME="${MAJOR}.${MINOR}.${PATCH}"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "tag=v$NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Write signing files
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KEYSTORE="$RUNNER_TEMP/release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE"
+          chmod 600 "$KEYSTORE"
+          cat > "$RUNNER_TEMP/keystore.properties" <<EOF
+          storeFile=$KEYSTORE
+          storePassword=$KEYSTORE_PASSWORD
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASSWORD
+          EOF
+          chmod 600 "$RUNNER_TEMP/keystore.properties"
+          echo "MULTIFLIX_KEYSTORE_PROPERTIES=$RUNNER_TEMP/keystore.properties" >> "$GITHUB_ENV"
+
+      - name: Run unit tests
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
+
+      - name: Build release APK
+        run: >
+          ./gradlew :app:assembleRelease
+          -Pmultiflix.versionCode=${{ steps.version.outputs.code }}
+          -Pmultiflix.versionName=${{ steps.version.outputs.name }}
+          --no-daemon
+
+      - name: Prepare release asset
+        id: asset
+        run: |
+          set -euo pipefail
+          SRC="$(ls app/build/outputs/apk/release/*.apk | head -n 1)"
+          OUT="build/multiflix-tv-${{ steps.version.outputs.code }}.apk"
+          mkdir -p build
+          cp "$SRC" "$OUT"
+          SHA="$(sha256sum "$OUT" | cut -d' ' -f1)"
+          echo "path=$OUT" >> "$GITHUB_OUTPUT"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "SHA-256: $SHA"
+
+      - name: Verify APK signature
+        run: |
+          APKSIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)"
+          "$APKSIGNER" verify --print-certs "${{ steps.asset.outputs.path }}"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.version.outputs.tag }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${{ steps.asset.outputs.path }}" --clobber
+          else
+            gh release create "$TAG" "${{ steps.asset.outputs.path }}" \
+              --title "MultiFlix ${{ steps.version.outputs.name }}" \
+              --notes "APK assinado da versão ${{ steps.version.outputs.name }} (versionCode ${{ steps.version.outputs.code }}). SHA-256: ${{ steps.asset.outputs.sha }}."
+          fi

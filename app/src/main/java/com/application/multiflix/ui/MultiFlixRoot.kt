@@ -1,0 +1,737 @@
+package com.application.multiflix.ui
+
+import com.application.multiflix.BuildConfig
+import com.application.multiflix.update.AppChangelog
+import com.application.multiflix.update.ChangelogAction
+import com.application.multiflix.update.ReleaseNote
+import com.application.multiflix.update.UpdateState
+import com.application.multiflix.update.changelogAction
+import com.application.multiflix.update.ReleaseInfo
+import com.application.multiflix.ui.components.FocusOnEnter
+import com.application.multiflix.ui.components.ButtonStyle
+import com.application.multiflix.ui.components.AppDialog
+import com.application.multiflix.ui.components.AppButton
+import com.application.multiflix.i18n.l
+import com.application.multiflix.i18n.AppStrings
+import com.application.multiflix.i18n.AppLanguage
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import com.application.multiflix.R
+import com.application.multiflix.core.userMessage
+import com.application.multiflix.data.live.EpgProgramme
+import com.application.multiflix.data.live.LiveChannel
+import com.application.multiflix.data.live.LiveSection
+import com.application.multiflix.domain.model.Collection
+import com.application.multiflix.domain.model.Genre
+import com.application.multiflix.domain.model.HomeRowIds
+import com.application.multiflix.domain.model.MediaItem
+import com.application.multiflix.domain.model.MediaType
+import com.application.multiflix.domain.model.PlaybackAction
+import com.application.multiflix.ui.catalog.CatalogScreen
+import com.application.multiflix.ui.catalog.CatalogSort
+import com.application.multiflix.ui.collections.CollectionsScreen
+import com.application.multiflix.ui.components.AppText
+import com.application.multiflix.ui.components.ProvideVisibleOnlyBringIntoView
+import com.application.multiflix.ui.components.SnackbarMessage
+import com.application.multiflix.ui.details.DetailsScreen
+import com.application.multiflix.ui.genres.GenresScreen
+import com.application.multiflix.ui.home.HomeScreen
+import com.application.multiflix.ui.home.HomeRowUi
+import com.application.multiflix.ui.live.LiveHubScreen
+import com.application.multiflix.ui.live.LiveListScreen
+import com.application.multiflix.ui.live.LivePlayerScreen
+import com.application.multiflix.ui.mylist.MyListScreen
+import com.application.multiflix.ui.player.NativePlayerScreen
+import com.application.multiflix.ui.player.InAppPlayerScreen
+import com.application.multiflix.ui.search.SearchScreen
+import com.application.multiflix.ui.settings.SettingsScreen
+import com.application.multiflix.ui.theme.MultiFlixColors
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+enum class NavTab {
+    HOME,
+    MOVIES,
+    SERIES,
+    COLLECTIONS,
+    GENRES,
+    MY_LIST,
+    LIVE,
+    SEARCH,
+    SETTINGS
+}
+
+/** Label of a top-menu tab in the current app language. */
+fun navTabLabel(tab: NavTab): String = when (tab) {
+    NavTab.HOME -> l("Início", "Home")
+    NavTab.MOVIES -> l("Filmes", "Movies")
+    NavTab.SERIES -> l("Séries", "Series")
+    NavTab.COLLECTIONS -> l("Coleções", "Collections")
+    NavTab.GENRES -> l("Gêneros", "Genres")
+    NavTab.MY_LIST -> l("Minha Lista", "My List")
+    NavTab.LIVE -> l("TV em Directo", "Live TV")
+    NavTab.SEARCH -> l("Buscar", "Search")
+    NavTab.SETTINGS -> l("Configurações", "Settings")
+}
+
+sealed interface Screen {
+    data object Home : Screen
+    data class Catalog(
+        val title: String,
+        val contentType: MediaType?,
+        val genre: Genre? = null,
+        val collection: Collection? = null,
+        val canGoBack: Boolean = false,
+        val initialSort: CatalogSort = CatalogSort.RECENT
+    ) : Screen
+
+    data object Collections : Screen
+    data object Genres : Screen
+    data class Details(val item: MediaItem) : Screen
+    data object Search : Screen
+    data object MyList : Screen
+    data object LiveHub : Screen
+    data class LiveList(val section: LiveSection) : Screen
+    data class LivePlayer(
+        val channels: List<LiveChannel>,
+        val startIndex: Int,
+        val epg: Map<String, List<EpgProgramme>>
+    ) : Screen
+    data object Settings : Screen
+    data class InAppPlayer(val action: PlaybackAction.OpenSourcePage) : Screen
+    data class NativePlayer(val action: PlaybackAction.NativePlayback) : Screen
+}
+
+private class StackEntry(
+    val id: Long,
+    val screen: Screen,
+    val store: ViewModelStore = ViewModelStore()
+) : ViewModelStoreOwner {
+    override val viewModelStore: ViewModelStore
+        get() = store
+}
+
+private fun rootScreenFor(tab: NavTab, catalogSort: CatalogSort = CatalogSort.RECENT): Screen = when (tab) {
+    NavTab.HOME -> Screen.Home
+    NavTab.MOVIES -> Screen.Catalog(
+        title = l("Filmes", "Movies"),
+        contentType = MediaType.MOVIE,
+        initialSort = catalogSort
+    )
+    NavTab.SERIES -> Screen.Catalog(
+        title = l("Séries", "Series"),
+        contentType = MediaType.SERIES,
+        initialSort = catalogSort
+    )
+    NavTab.COLLECTIONS -> Screen.Collections
+    NavTab.GENRES -> Screen.Genres
+    NavTab.SEARCH -> Screen.Search
+    NavTab.MY_LIST -> Screen.MyList
+    NavTab.LIVE -> Screen.LiveHub
+    NavTab.SETTINGS -> Screen.Settings
+}
+
+/** True when [screen] is the root screen of [tab], independent of its initial sort. */
+private fun isRootScreenOf(tab: NavTab, screen: Screen): Boolean = when (tab) {
+    NavTab.HOME -> screen is Screen.Home
+    NavTab.MOVIES -> screen is Screen.Catalog && !screen.canGoBack && screen.genre == null &&
+        screen.collection == null && screen.contentType == MediaType.MOVIE
+    NavTab.SERIES -> screen is Screen.Catalog && !screen.canGoBack && screen.genre == null &&
+        screen.collection == null && screen.contentType == MediaType.SERIES
+    NavTab.COLLECTIONS -> screen is Screen.Collections
+    NavTab.GENRES -> screen is Screen.Genres
+    NavTab.SEARCH -> screen is Screen.Search
+    NavTab.MY_LIST -> screen is Screen.MyList
+    NavTab.LIVE -> screen is Screen.LiveHub
+    NavTab.SETTINGS -> screen is Screen.Settings
+}
+
+@Composable
+fun MultiFlixRoot() {
+    val container = LocalAppContainer.current
+    var nextEntryId by remember { mutableStateOf(1L) }
+    var stack by remember { mutableStateOf(listOf(StackEntry(0L, Screen.Home))) }
+    var currentTab by remember { mutableStateOf(NavTab.HOME) }
+    var globalMessage by remember { mutableStateOf<String?>(null) }
+    var resolvingPlatformTitle by remember { mutableStateOf<String?>(null) }
+    val saveableStateHolder = rememberSaveableStateHolder()
+    val scope = rememberCoroutineScope()
+    val language by container.preferences.appLanguage.collectAsState(initial = AppLanguage.PT)
+    LaunchedEffect(language) { AppStrings.updateLanguage(language) }
+    val updateState by container.appUpdater.state.collectAsState()
+    var dismissedUpdateCode by remember { mutableStateOf<Int?>(null) }
+    var changelogNote by remember { mutableStateOf<ReleaseNote?>(null) }
+    val watchNextOpenId by container.watchNextOpenItemId.collectAsState()
+
+    // Small "what's new" popup once after the app updates to a new version.
+    LaunchedEffect(Unit) {
+        val currentCode = BuildConfig.VERSION_CODE
+        val prefs = container.preferences
+        val lastSeen = prefs.lastSeenVersionCode()
+        val info = runCatching {
+            container.appContext.packageManager.getPackageInfo(container.appContext.packageName, 0)
+        }.getOrNull()
+        when (changelogAction(lastSeen, currentCode, info?.firstInstallTime ?: 0L, info?.lastUpdateTime ?: 0L)) {
+            ChangelogAction.NONE -> Unit
+            ChangelogAction.SAVE_ONLY -> prefs.saveLastSeenVersionCode(currentCode)
+            ChangelogAction.SHOW -> {
+                prefs.saveLastSeenVersionCode(currentCode)
+                AppChangelog.noteFor(currentCode)?.let { changelogNote = it }
+            }
+        }
+    }
+
+    // Opened from a Watch Next tile on the TV home screen: show the title details.
+    LaunchedEffect(watchNextOpenId) {
+        val id = watchNextOpenId ?: return@LaunchedEffect
+        container.consumeWatchNextOpen()
+        val item = runCatching {
+            container.libraryRepository.observeRecent().first().firstOrNull { it.item.id == id }?.item
+        }.getOrNull()
+        if (item != null) {
+            stack.forEach { it.store.clear() }
+            val homeId = nextEntryId
+            nextEntryId += 2
+            stack = listOf(
+                StackEntry(homeId, Screen.Home),
+                StackEntry(homeId + 1, Screen.Details(item))
+            )
+            currentTab = NavTab.HOME
+            globalMessage = null
+        } else {
+            globalMessage = l("Conteúdo não encontrado no histórico.", "Title not found in history.")
+        }
+    }
+
+    val current = stack.last()
+    val isFullscreen = current.screen is Screen.InAppPlayer || current.screen is Screen.NativePlayer ||
+        current.screen is Screen.LivePlayer
+
+    fun navigate(screen: Screen) {
+        val id = nextEntryId
+        nextEntryId += 1
+        stack = stack + StackEntry(id, screen)
+    }
+
+    fun pop() {
+        if (stack.size <= 1) return
+        val removed = stack.last()
+        stack = stack.dropLast(1)
+        removed.store.clear()
+    }
+
+    fun selectTab(tab: NavTab) {
+        if (tab == currentTab && stack.size == 1 && isRootScreenOf(tab, stack.first().screen)) {
+            // Choosing the active tab again asks the visible screen to refresh its data.
+            container.signalRefresh()
+            return
+        }
+        stack.forEach { it.store.clear() }
+        val id = nextEntryId
+        nextEntryId += 1
+        stack = listOf(StackEntry(id, rootScreenFor(tab)))
+        currentTab = tab
+        globalMessage = null
+    }
+
+    fun openPlayback(action: PlaybackAction?) {
+        when (action) {
+            is PlaybackAction.OpenSourcePage -> navigate(Screen.InAppPlayer(action))
+            is PlaybackAction.NativePlayback -> navigate(Screen.NativePlayer(action))
+            is PlaybackAction.Unavailable -> globalMessage = action.reason
+            null -> globalMessage = l(
+                "Não foi possível abrir a reprodução.",
+                "Could not start playback."
+            )
+        }
+    }
+
+    fun playItem(item: MediaItem) {
+        openPlayback(
+            container.playbackResolver.websiteAction(
+                canonicalId = item.id,
+                title = item.title,
+                posterUrl = item.posterUrl,
+                backdropUrl = item.backdropUrl,
+                itemId = item.id,
+                mediaType = item.type
+            )
+        )
+    }
+
+    // Service catalog (search filter) items live in a bundled index; the click resolves the title
+    // to the active source, so details, watchlist and playback keep using active-source ids.
+    fun openPlatformItem(item: MediaItem) {
+        if (resolvingPlatformTitle != null) return
+        resolvingPlatformTitle = item.title
+        scope.launch {
+            try {
+                val resolved = container.platformItemResolver.resolve(item)
+                if (resolved != null) {
+                    navigate(Screen.Details(resolved))
+                } else {
+                    globalMessage = l(
+                        "“${item.title}” não está disponível na fonte ativa.",
+                        "“${item.title}” is not available on the active source."
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                globalMessage = e.userMessage()
+            } finally {
+                resolvingPlatformTitle = null
+            }
+        }
+    }
+
+    fun openRowAll(row: HomeRowUi) {
+        if (row.id.startsWith(HomeRowIds.CATEGORY_PREFIX)) {
+            // Category rows keep the existing genre catalog (sourced from the category page).
+            val slug = row.id.removePrefix(HomeRowIds.CATEGORY_PREFIX)
+            navigate(
+                Screen.Catalog(
+                    title = row.title,
+                    contentType = null,
+                    genre = Genre(slug = slug, name = row.title),
+                    canGoBack = true
+                )
+            )
+            return
+        }
+        val target = homeRowTarget(row.id, row.title) ?: return
+        // Switch the top menu to the matching Filmes/Séries tab with its sort selected.
+        stack.forEach { it.store.clear() }
+        val id = nextEntryId
+        nextEntryId += 1
+        stack = listOf(StackEntry(id, rootScreenFor(target.tab, target.sort)))
+        currentTab = target.tab
+        globalMessage = null
+    }
+
+    BackHandler(enabled = stack.size > 1 || currentTab != NavTab.HOME) {
+        when {
+            stack.size > 1 -> pop()
+            currentTab != NavTab.HOME -> selectTab(NavTab.HOME)
+        }
+    }
+
+    ProvideVisibleOnlyBringIntoView {
+    Box(modifier = Modifier.fillMaxSize().background(MultiFlixColors.Background)) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (!isFullscreen) {
+                TopBar(selectedTab = currentTab, onTabSelected = ::selectTab)
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) {
+                val entry = current
+                CompositionLocalProvider(LocalViewModelStoreOwner provides entry) {
+                    saveableStateHolder.SaveableStateProvider(entry.id) {
+                        key(entry.id) {
+                            when (val screen = entry.screen) {
+                                Screen.Home -> HomeScreen(
+                                    onItemClick = { navigate(Screen.Details(it)) },
+                                    onPlayItem = { playItem(it) },
+                                    onOpenRowAll = ::openRowAll
+                                )
+                                is Screen.Catalog -> {
+                                    val isRootTabCatalog = !screen.canGoBack && screen.genre == null &&
+                                        screen.collection == null && screen.contentType != null
+                                    val catalogTitle = if (isRootTabCatalog) {
+                                        navTabLabel(
+                                            if (screen.contentType == MediaType.MOVIE) NavTab.MOVIES
+                                            else NavTab.SERIES
+                                        )
+                                    } else {
+                                        screen.title
+                                    }
+                                    CatalogScreen(
+                                        title = catalogTitle,
+                                        contentType = screen.contentType,
+                                        genre = screen.genre,
+                                        collection = screen.collection,
+                                        initialSort = screen.initialSort,
+                                        onItemClick = { navigate(Screen.Details(it)) },
+                                        onPlatformItemClick = ::openPlatformItem,
+                                        onBack = if (screen.canGoBack) ({ pop() }) else null
+                                    )
+                                }
+                                Screen.Collections -> CollectionsScreen(
+                                    onCollectionClick = { collection ->
+                                        navigate(
+                                            Screen.Catalog(
+                                                title = collection.title,
+                                                contentType = null,
+                                                collection = collection,
+                                                canGoBack = true
+                                            )
+                                        )
+                                    }
+                                )
+                                Screen.Genres -> GenresScreen(
+                                    onGenreClick = { genre ->
+                                        navigate(
+                                            Screen.Catalog(
+                                                title = genre.name,
+                                                contentType = null,
+                                                genre = genre,
+                                                canGoBack = true
+                                            )
+                                        )
+                                    }
+                                )
+                                Screen.Search -> SearchScreen(
+                                    onItemClick = { navigate(Screen.Details(it)) },
+                                    onPlatformItemClick = ::openPlatformItem
+                                )
+                                Screen.MyList -> MyListScreen(
+                                    onItemClick = { navigate(Screen.Details(it)) },
+                                    onExplore = { selectTab(NavTab.MOVIES) }
+                                )
+                                Screen.LiveHub -> LiveHubScreen(
+                                    onOpenSection = { navigate(Screen.LiveList(it)) }
+                                )
+                                is Screen.LiveList -> LiveListScreen(
+                                    section = screen.section,
+                                    onPlay = { channels, startIndex, epg ->
+                                        navigate(Screen.LivePlayer(channels, startIndex, epg))
+                                    }
+                                )
+                                is Screen.LivePlayer -> LivePlayerScreen(
+                                    channels = screen.channels,
+                                    startIndex = screen.startIndex,
+                                    epg = screen.epg,
+                                    onClose = ::pop
+                                )
+                                Screen.Settings -> SettingsScreen()
+                                is Screen.Details -> DetailsScreen(
+                                    preview = screen.item,
+                                    onPlay = ::openPlayback
+                                )
+                                is Screen.InAppPlayer -> InAppPlayerScreen(
+                                    action = screen.action,
+                                    onClose = ::pop
+                                )
+                                is Screen.NativePlayer -> NativePlayerScreen(
+                                    action = screen.action,
+                                    onClose = ::pop
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        SnackbarMessage(
+            message = globalMessage,
+            onDismiss = { globalMessage = null },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 24.dp)
+        )
+        val openingTitle = resolvingPlatformTitle
+        if (openingTitle != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0x9905070C)),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MultiFlixColors.Surface)
+                        .border(1.dp, MultiFlixColors.Outline, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CircularProgressIndicator(
+                        color = MultiFlixColors.Accent,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    AppText(
+                        text = l("Abrindo “$openingTitle”…", "Opening “$openingTitle”…"),
+                        size = 13.sp,
+                        weight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+        val noteToShow = changelogNote
+        if (noteToShow != null && !isFullscreen) {
+            ChangelogDialog(note = noteToShow, onDismiss = { changelogNote = null })
+        }
+        val offered = updateState as? UpdateState.Available
+        if (offered != null &&
+            dismissedUpdateCode != offered.release.versionCode &&
+            stack.size == 1 &&
+            currentTab != NavTab.SETTINGS &&
+            !isFullscreen &&
+            resolvingPlatformTitle == null
+        ) {
+            UpdatePromptDialog(
+                release = offered.release,
+                onInstall = {
+                    dismissedUpdateCode = offered.release.versionCode
+                    container.appUpdater.downloadAndInstall()
+                },
+                onLater = { dismissedUpdateCode = offered.release.versionCode }
+            )
+        }
+    }
+    }
+}
+
+@Composable
+private fun ChangelogDialog(
+    note: ReleaseNote,
+    onDismiss: () -> Unit
+) {
+    val closeFocus = remember { FocusRequester() }
+    AppDialog(
+        title = l("Novidades da versão ${note.versionName}", "What's new in version ${note.versionName}"),
+        onDismiss = onDismiss
+    ) {
+        AppText(
+            text = l("O que mudou nesta atualização:", "What changed in this update:"),
+            size = 13.sp,
+            color = MultiFlixColors.TextSecondary,
+            lineHeight = 19.sp
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            note.items.forEach { item ->
+                Row(
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AppText(text = "•", size = 14.sp, weight = FontWeight.Bold, color = MultiFlixColors.AccentWarm)
+                    AppText(
+                        text = l(item.pt, item.en),
+                        size = 13.sp,
+                        color = MultiFlixColors.TextPrimary,
+                        lineHeight = 19.sp
+                    )
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.End)
+        ) {
+            AppButton(
+                text = l("Fechar", "Close"),
+                onClick = onDismiss,
+                style = ButtonStyle.PRIMARY,
+                focusRequester = closeFocus
+            )
+        }
+        FocusOnEnter(closeFocus, delayMs = 200)
+    }
+}
+
+@Composable
+private fun UpdatePromptDialog(
+    release: ReleaseInfo,
+    onInstall: () -> Unit,
+    onLater: () -> Unit
+) {
+    val installFocus = remember { FocusRequester() }
+    AppDialog(title = l("Nova versão disponível", "New version available"), onDismiss = onLater) {
+        AppText(
+            text = l(
+                "MultiFlix ${release.versionName} (${release.versionCode}) está disponível. Deseja instalar agora?",
+                "MultiFlix ${release.versionName} (${release.versionCode}) is available. Do you want to install it now?"
+            ),
+            size = 13.sp,
+            color = MultiFlixColors.TextSecondary,
+            lineHeight = 19.sp
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.End)
+        ) {
+            AppButton(
+                text = l("Depois", "Later"),
+                onClick = onLater,
+                style = ButtonStyle.SECONDARY
+            )
+            AppButton(
+                text = l("Instalar agora", "Install now"),
+                onClick = onInstall,
+                style = ButtonStyle.PRIMARY,
+                focusRequester = installFocus
+            )
+        }
+        FocusOnEnter(installFocus, delayMs = 200)
+    }
+}
+
+@Composable
+private fun TopBar(
+    selectedTab: NavTab,
+    onTabSelected: (NavTab) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth().background(MultiFlixColors.BackgroundElevated)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(62.dp)
+                .padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Row(
+                modifier = Modifier.padding(end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.ic_brand),
+                    contentDescription = null,
+                    modifier = Modifier.size(26.dp)
+                )
+                AppText(
+                    text = "MULTIFLIX",
+                    size = 15.sp,
+                    weight = FontWeight.Black,
+                    letterSpacing = 0.5.sp,
+                    maxLines = 1
+                )
+                AppText(
+                    text = "TV",
+                    size = 11.sp,
+                    weight = FontWeight.Black,
+                    color = MultiFlixColors.AccentWarm,
+                    maxLines = 1
+                )
+            }
+            NavTab.entries.forEach { tab ->
+                NavTabItem(
+                    label = navTabLabel(tab),
+                    selected = tab == selectedTab,
+                    onClick = { onTabSelected(tab) }
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(MultiFlixColors.Outline.copy(alpha = 0.55f))
+        )
+    }
+}
+
+@Composable
+private fun NavTabItem(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (focused) 1.05f else 1f, tween(120), label = "navTabScale")
+    val shape = RoundedCornerShape(9.dp)
+    val background = when {
+        focused -> MultiFlixColors.Accent
+        selected -> MultiFlixColors.SurfaceHigh
+        else -> Color.Transparent
+    }
+    val foreground = when {
+        focused -> Color.White
+        selected -> MultiFlixColors.TextPrimary
+        else -> MultiFlixColors.TextSecondary
+    }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+    ) {
+        Box(
+            modifier = Modifier
+                .height(34.dp)
+                .onFocusChanged { focused = it.isFocused }
+                .clip(shape)
+                .background(background)
+                .then(if (focused) Modifier.border(1.5.dp, Color.White, shape) else Modifier)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    role = Role.Tab,
+                    onClick = onClick
+                )
+                .padding(horizontal = 7.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            AppText(
+                text = label,
+                size = 13.sp,
+                weight = if (selected || focused) FontWeight.SemiBold else FontWeight.Medium,
+                color = foreground,
+                maxLines = 1
+            )
+        }
+        Box(
+            modifier = Modifier
+                .padding(top = 3.dp)
+                .width(18.dp)
+                .height(2.dp)
+                .clip(RoundedCornerShape(1.dp))
+                .background(if (selected) MultiFlixColors.Accent else Color.Transparent)
+        )
+    }
+}

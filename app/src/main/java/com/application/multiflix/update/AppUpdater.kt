@@ -1,0 +1,307 @@
+package com.application.multiflix.update
+
+import com.application.multiflix.i18n.l
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.util.Log
+import com.application.multiflix.BuildConfig
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.security.MessageDigest
+import java.util.Locale
+
+@Serializable
+internal data class ReleaseAsset(
+    val name: String = "",
+    val browser_download_url: String = "",
+    val size: Long = 0L,
+    val digest: String? = null
+)
+
+@Serializable
+internal data class GitHubRelease(
+    val tag_name: String = "",
+    val name: String = "",
+    val draft: Boolean = false,
+    val prerelease: Boolean = false,
+    val assets: List<ReleaseAsset> = emptyList()
+)
+
+/** New version found in the GitHub releases of the public repository. */
+data class ReleaseInfo(
+    val versionCode: Int,
+    val versionName: String,
+    val apkUrl: String,
+    val apkSize: Long,
+    val sha256: String?
+)
+
+sealed interface UpdateState {
+    data object Idle : UpdateState
+    data object Checking : UpdateState
+    data object UpToDate : UpdateState
+    data class Available(val release: ReleaseInfo) : UpdateState
+    data class Downloading(val release: ReleaseInfo, val downloadedBytes: Long, val totalBytes: Long) : UpdateState
+    data class NeedsPermission(val release: ReleaseInfo) : UpdateState
+    data class Installing(val release: ReleaseInfo) : UpdateState
+    data class Error(val message: String) : UpdateState
+}
+
+private val releaseJson = Json { ignoreUnknownKeys = true; isLenient = true }
+private val apkAssetRegex = Regex("""multiflix-tv-(\d+)\.apk""")
+
+/**
+ * Reads the latest GitHub release. The APK asset must be named multiflix-tv-<versionCode>.apk;
+ * the sha256 digest of the asset is used when GitHub provides it.
+ */
+internal fun parseLatestRelease(raw: String): ReleaseInfo? {
+    val release = runCatching { releaseJson.decodeFromString<GitHubRelease>(raw) }.getOrNull() ?: return null
+    if (release.draft) return null
+    val best = release.assets.mapNotNull { asset ->
+        val match = apkAssetRegex.matchEntire(asset.name) ?: return@mapNotNull null
+        val code = match.groupValues[1].toIntOrNull() ?: return@mapNotNull null
+        code to asset
+    }.maxByOrNull { it.first } ?: return null
+    val (code, apk) = best
+    if (!apk.browser_download_url.startsWith("https://", ignoreCase = true)) return null
+    val sha = apk.digest
+        ?.trim()
+        ?.lowercase(Locale.ROOT)
+        ?.takeIf { it.startsWith("sha256:") }
+        ?.removePrefix("sha256:")
+        ?.takeIf { it.length == 64 && it.all { ch -> ch in '0'..'9' || ch in 'a'..'f' } }
+    val versionName = release.tag_name.trim().removePrefix("v").removePrefix("V")
+        .ifBlank { release.name.trim() }
+        .ifBlank { code.toString() }
+    return ReleaseInfo(
+        versionCode = code,
+        versionName = versionName,
+        apkUrl = apk.browser_download_url,
+        apkSize = apk.size,
+        sha256 = sha
+    )
+}
+
+/**
+ * In-app update from the public GitHub releases page (pagamim/multiflix-tv). Checks the latest
+ * release, downloads the signed APK, verifies its SHA-256 when present, and opens the Android
+ * installer confirmation. Android never installs an update without the user's confirmation.
+ */
+class AppUpdater(
+    private val context: Context,
+    private val httpClient: OkHttpClient,
+    private val scope: CoroutineScope,
+    private val currentVersionCode: Int = BuildConfig.VERSION_CODE,
+    private val currentVersionName: String = BuildConfig.VERSION_NAME,
+    private val apiUrl: String = RELEASES_API_URL
+) {
+    private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
+    val state: StateFlow<UpdateState> = _state.asStateFlow()
+
+    private val updateDir: File
+        get() = File(context.cacheDir, "updates").apply { mkdirs() }
+
+    /** Checks the latest release in the background. Never throws. */
+    fun checkForUpdate() {
+        val current = _state.value
+        if (current is UpdateState.Checking || current is UpdateState.Downloading || current is UpdateState.Installing) return
+        _state.value = UpdateState.Checking
+        scope.launch {
+            val result = runCatching { fetchLatestRelease() }
+            _state.value = result.fold(
+                onSuccess = { release ->
+                    when {
+                        release == null -> UpdateState.UpToDate
+                        release.versionCode > currentVersionCode -> UpdateState.Available(release)
+                        else -> UpdateState.UpToDate
+                    }
+                },
+                onFailure = { error ->
+                    Log.w(TAG, "update check failed", error)
+                    UpdateState.Error(l("Não foi possível verificar atualizações: ${error.message ?: "erro de rede"}", "Could not check for updates: ${error.message ?: "network error"}"))
+                }
+            )
+        }
+    }
+
+    private suspend fun fetchLatestRelease(): ReleaseInfo? = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(apiUrl)
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", "multiflix-tv")
+            .build()
+        httpClient.newCall(request).execute().use { response ->
+            if (response.code == 404) return@withContext null
+            if (!response.isSuccessful) error("HTTP ${response.code}")
+            parseLatestRelease(response.body?.string().orEmpty())
+        }
+    }
+
+    /**
+     * Downloads and opens the Android installer. When the app has no permission to install
+     * packages, opens the system permission screen for this app instead.
+     */
+    fun downloadAndInstall() {
+        val current = _state.value
+        val release = when (current) {
+            is UpdateState.Available -> current.release
+            is UpdateState.NeedsPermission -> current.release
+            is UpdateState.Error -> {
+                checkForUpdate()
+                return
+            }
+            else -> return
+        }
+        if (!canInstallPackages()) {
+            _state.value = UpdateState.NeedsPermission(release)
+            openInstallPermissionSettings()
+            return
+        }
+        _state.value = UpdateState.Downloading(release, 0L, release.apkSize)
+        scope.launch {
+            try {
+                val apk = downloadApk(release)
+                installApk(release, apk)
+            } catch (e: Exception) {
+                Log.w(TAG, "update failed", e)
+                _state.value = UpdateState.Error(l("Falha na atualização: ${e.message ?: "erro desconhecido"}", "Update failed: ${e.message ?: "unknown error"}"))
+            }
+        }
+    }
+
+    private suspend fun downloadApk(release: ReleaseInfo): File = withContext(Dispatchers.IO) {
+        val target = File(updateDir, "multiflix-tv-${release.versionCode}.apk")
+        val request = Request.Builder()
+            .url(release.apkUrl)
+            .header("User-Agent", "multiflix-tv")
+            .build()
+        httpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) error("download HTTP ${response.code}")
+            val body = response.body ?: error(l("resposta vazia", "empty response"))
+            val total = body.contentLength().takeIf { it > 0 } ?: release.apkSize
+            val tmp = File(updateDir, target.name + ".part")
+            var downloaded = 0L
+            body.byteStream().use { input ->
+                FileOutputStream(tmp).use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        output.write(buffer, 0, read)
+                        downloaded += read
+                        _state.value = UpdateState.Downloading(release, downloaded, total)
+                    }
+                    output.fd.sync()
+                }
+            }
+            if (downloaded <= 0L) {
+                tmp.delete()
+                error(l("arquivo vazio", "empty file"))
+            }
+            if (release.sha256 != null) {
+                val actual = sha256(tmp)
+                if (!actual.equals(release.sha256, ignoreCase = true)) {
+                    tmp.delete()
+                    error(l("verificação SHA-256 falhou", "SHA-256 verification failed"))
+                }
+            } else {
+                Log.w(TAG, "release has no sha256 digest; downloaded $downloaded bytes")
+            }
+            if (target.exists()) target.delete()
+            if (!tmp.renameTo(target)) {
+                tmp.delete()
+                error(l("não foi possível salvar o APK", "could not save the APK"))
+            }
+            target
+        }
+    }
+
+    private fun installApk(release: ReleaseInfo, apk: File) {
+        _state.value = UpdateState.Installing(release)
+        val installer = context.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+            setSize(apk.length())
+        }
+        val sessionId = installer.createSession(params)
+        val session = installer.openSession(sessionId)
+        try {
+            session.openWrite("multiflix-tv.apk", 0L, apk.length()).use { output ->
+                FileInputStream(apk).use { input -> input.copyTo(output) }
+                session.fsync(output)
+            }
+            val intent = Intent(context, UpdateInstallReceiver::class.java)
+                .setAction(UpdateInstallReceiver.ACTION_INSTALL_STATUS)
+            var flags = PendingIntent.FLAG_UPDATE_CURRENT
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) flags = flags or PendingIntent.FLAG_MUTABLE
+            val pending = PendingIntent.getBroadcast(context, release.versionCode, intent, flags)
+            session.commit(pending.intentSender)
+        } catch (e: Exception) {
+            runCatching { session.abandon() }
+            runCatching { installer.abandonSession(sessionId) }
+            throw e
+        } finally {
+            runCatching { session.close() }
+        }
+    }
+
+    /** Called by [UpdateInstallReceiver] with the result of the PackageInstaller session. */
+    fun onInstallResult(status: Int, message: String?) {
+        val current = _state.value
+        when (status) {
+            PackageInstaller.STATUS_SUCCESS -> _state.value = UpdateState.Idle
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> Unit
+            PackageInstaller.STATUS_FAILURE_ABORTED ->
+                _state.value = if (current is UpdateState.Installing) UpdateState.Available(current.release) else current
+            else -> {
+                val detail = message?.takeIf { it.isNotBlank() } ?: l("código $status", "code $status")
+                _state.value = UpdateState.Error(l("Instalação não concluída: $detail", "Installation not completed: $detail"))
+            }
+        }
+    }
+
+    private fun canInstallPackages(): Boolean = context.packageManager.canRequestPackageInstalls()
+
+    private fun openInstallPermissionSettings() {
+        val intent = Intent(
+            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            Uri.parse("package:${context.packageName}")
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(intent) }
+            .onFailure { _state.value = UpdateState.Error(l("Não foi possível abrir a permissão de instalação.", "Could not open the install permission.")) }
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        FileInputStream(file).use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    companion object {
+        private const val TAG = "AppUpdater"
+        const val RELEASES_API_URL = "https://api.github.com/repos/pagamim/multiflix-tv/releases/latest"
+    }
+}

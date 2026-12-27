@@ -1,0 +1,47 @@
+package com.application.multiflix
+
+import com.application.multiflix.update.AppChangelog
+import com.application.multiflix.update.ChangelogAction
+import com.application.multiflix.update.changelogAction
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ChangelogTest {
+
+    @Test
+    fun currentReleaseHasSimpleNotesInBothLanguages() {
+        val note = AppChangelog.noteFor(10203)
+        assertNotNull(note)
+        assertEquals("1.2.3", note!!.versionName)
+        assertTrue(note.items.isNotEmpty())
+        note.items.forEach { item ->
+            assertTrue(item.pt.isNotBlank())
+            assertTrue(item.en.isNotBlank())
+        }
+        assertTrue(AppChangelog.releases.none { it.versionCode < 10203 && it.items.isEmpty() })
+        val hotfix = AppChangelog.noteFor(10204)
+        assertNotNull(hotfix)
+        assertEquals("1.2.4", hotfix!!.versionName)
+        assertTrue(hotfix.items.isNotEmpty())
+        hotfix.items.forEach { item ->
+            assertTrue(item.pt.isNotBlank())
+            assertTrue(item.en.isNotBlank())
+        }
+    }
+
+    @Test
+    fun changelogActionDecidesWhenToShowNotes() {
+        // Fresh install: only save the current version, no popup.
+        assertEquals(ChangelogAction.SAVE_ONLY, changelogAction(0, 10203, 1_000L, 1_000L))
+        // Existing install updated before the stored-version key existed: show once.
+        assertEquals(ChangelogAction.SHOW, changelogAction(0, 10203, 1_000L, 2_000L))
+        // Normal update from a stored older version: show.
+        assertEquals(ChangelogAction.SHOW, changelogAction(10202, 10203, 1_000L, 2_000L))
+        // Same version: nothing to do.
+        assertEquals(ChangelogAction.NONE, changelogAction(10203, 10203, 1_000L, 2_000L))
+        // Downgrade (test build or reinstall of an older APK): save, no popup.
+        assertEquals(ChangelogAction.SAVE_ONLY, changelogAction(10203, 10202, 1_000L, 2_000L))
+    }
+}
