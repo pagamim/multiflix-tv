@@ -32,9 +32,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
@@ -192,7 +194,10 @@ private fun isRootScreenOf(tab: NavTab, screen: Screen): Boolean = when (tab) {
 }
 
 @Composable
-fun MultiFlixRoot() {
+fun MultiFlixRoot(
+    accountLabel: String? = null,
+    onAccountClick: (() -> Unit)? = null
+) {
     val container = LocalAppContainer.current
     var nextEntryId by remember { mutableStateOf(1L) }
     var stack by remember { mutableStateOf(listOf(StackEntry(0L, Screen.Home))) }
@@ -372,7 +377,12 @@ fun MultiFlixRoot() {
     Box(modifier = Modifier.fillMaxSize().background(MultiFlixColors.Background)) {
         Column(modifier = Modifier.fillMaxSize()) {
             if (!isFullscreen) {
-                TopBar(selectedTab = currentTab, onTabSelected = ::selectTab)
+                TopBar(
+                    selectedTab = currentTab,
+                    onTabSelected = ::selectTab,
+                    accountLabel = accountLabel,
+                    onAccountClick = onAccountClick
+                )
             }
             Box(
                 modifier = Modifier
@@ -519,7 +529,7 @@ fun MultiFlixRoot() {
         if (noteToShow != null && !isFullscreen) {
             ChangelogDialog(note = noteToShow, onDismiss = { changelogNote = null })
         }
-        val offered = updateState as? UpdateState.Available
+        val offered = if (BuildConfig.DEV_BUILD) null else updateState as? UpdateState.Available
         if (offered != null &&
             dismissedUpdateCode != offered.release.versionCode &&
             stack.size == 1 &&
@@ -629,7 +639,9 @@ private fun UpdatePromptDialog(
 @Composable
 private fun TopBar(
     selectedTab: NavTab,
-    onTabSelected: (NavTab) -> Unit
+    onTabSelected: (NavTab) -> Unit,
+    accountLabel: String? = null,
+    onAccountClick: (() -> Unit)? = null
 ) {
     Column(modifier = Modifier.fillMaxWidth().background(MultiFlixColors.BackgroundElevated)) {
         Row(
@@ -672,12 +684,45 @@ private fun TopBar(
                     onClick = { onTabSelected(tab) }
                 )
             }
+            if (accountLabel != null && onAccountClick != null) {
+                Spacer(modifier = Modifier.weight(1f))
+                AccountChip(label = accountLabel, onClick = onAccountClick)
+            }
         }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(1.dp)
                 .background(MultiFlixColors.Outline.copy(alpha = 0.55f))
+        )
+    }
+}
+
+@Composable
+private fun AccountChip(label: String, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(999.dp)
+    Box(
+        modifier = Modifier
+            .padding(start = 6.dp)
+            .widthIn(max = 230.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .clip(shape)
+            .background(if (focused) MultiFlixColors.Accent else MultiFlixColors.SurfaceHigh)
+            .border(1.dp, if (focused) Color.White else MultiFlixColors.Outline, shape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 12.dp, vertical = 7.dp)
+    ) {
+        AppText(
+            text = label,
+            size = 11.sp,
+            weight = FontWeight.SemiBold,
+            color = if (focused) Color.White else MultiFlixColors.TextPrimary,
+            maxLines = 1
         )
     }
 }

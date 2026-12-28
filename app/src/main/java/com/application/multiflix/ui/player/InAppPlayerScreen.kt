@@ -37,8 +37,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
@@ -92,6 +94,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.application.multiflix.core.database.IntroSegmentEntity
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -315,6 +318,7 @@ fun InAppPlayerScreen(
     val playPauseFocus = remember { FocusRequester() }
     val overlayFocus = remember { FocusRequester() }
     val watchdogFocus = remember { FocusRequester() }
+    val skipFocus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
 
     val activeLanguage = options.firstOrNull { it.id == activeLanguageId } ?: options.firstOrNull()
@@ -326,6 +330,30 @@ fun InAppPlayerScreen(
     val focusOnRoot = embedRunning ||
         (nativeActive && overlay == PlayerOverlay.NONE && !controlsVisible && mediaError == null && !ended)
 
+    // Skip Intro Phase 1 (dev): local segment (manual start/end) per movie/episode content key.
+    val introDao = remember(container) { container.database.introSegmentDao() }
+    val introContentKey = remember(currentAction.itemId, currentAction.seasonNumber, currentAction.episodeNumber, currentAction.pageUri) {
+        buildString {
+            append(currentAction.itemId ?: currentAction.pageUri)
+            val s = currentAction.seasonNumber
+            val e = currentAction.episodeNumber
+            if (s != null && e != null) append(":S${s}E${e}")
+        }
+    }
+    var introSegment by remember { mutableStateOf<IntroSegmentEntity?>(null) }
+    var introMarkStart by remember { mutableStateOf<Double?>(null) }
+    var introHint by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(introContentKey) {
+        introSegment = runCatching { introDao.get(introContentKey) }.getOrNull()
+        introMarkStart = null
+    }
+    LaunchedEffect(introHint) {
+        if (introHint != null) {
+            delay(4000)
+            introHint = null
+        }
+    }
+
     val exoPlayer = remember(context) {
         ExoPlayer.Builder(context, buildMediaSourceFactory()).build().apply {
             setAudioAttributes(
@@ -336,6 +364,84 @@ fun InAppPlayerScreen(
                 true
             )
             setHandleAudioBecomingNoisy(true)
+        }
+    }
+
+    val introPosSeconds: Double = when {
+        isEmbed -> embedStatus?.positionSeconds ?: -1.0
+        nativeActive -> if (durationMs > 0L) positionMs / 1000.0 else -1.0
+        else -> -1.0
+    }
+    val introActive = introSegment?.let { seg ->
+        seg.endSeconds > seg.startSeconds + 1.0 &&
+            introPosSeconds >= seg.startSeconds &&
+            introPosSeconds < seg.endSeconds - 0.5
+    } == true && playback != null && !ended && overlay == PlayerOverlay.NONE && !seekActive
+
+    fun skipIntroSegment() {
+        val seg = introSegment ?: return
+        if (seg.endSeconds <= seg.startSeconds) return
+        if (isEmbed && embedRunning) {
+            session.seekEmbedTo(seg.endSeconds, resume = true)
+            embedSeekBadge = l("A saltar a abertura…", "Skipping intro…")
+            embedOsdVisible = true
+            embedOsdTick++
+            embedBarVisible = true
+            embedBarTick++
+            embedExtrasOpen = false
+            embedSeekClick = SeekClickState()
+            seekHoldDir = 0
+        } else if (nativeActive) {
+            val target = (seg.endSeconds * 1000.0).toLong().coerceAtLeast(0L)
+            exoPlayer.seekTo(target)
+            positionMs = target
+            controlsVisible = true
+            interactionTick++
+        }
+        introHint = l("A saltar a abertura", "Skipping intro")
+    }
+
+    fun markIntroSegmentPoint() {
+        val pos = introPosSeconds
+        if (pos < 0.0) return
+        val pending = introMarkStart
+        if (pending == null) {
+            introMarkStart = pos
+            introHint = l("Início da abertura marcado: ", "Intro start marked: ") + formatClock((pos * 1000).toLong())
+            return
+        }
+        val start = minOf(pending, pos)
+        val end = maxOf(pending, pos)
+        if (end - start < 2.0) {
+            introHint = l("Muito curto — marque o fim mais tarde.", "Too short — mark the end later.")
+            return
+        }
+        val entity = IntroSegmentEntity(
+            contentKey = introContentKey,
+            startSeconds = start,
+            endSeconds = end,
+            source = "manual",
+            updatedAt = System.currentTimeMillis()
+        )
+        introSegment = entity
+        introMarkStart = null
+        scope.launch { runCatching { introDao.upsert(entity) } }
+        introHint = l("Abertura guardada: ", "Intro saved: ") +
+            formatClock((start * 1000).toLong()) + "–" + formatClock((end * 1000).toLong())
+    }
+
+    LaunchedEffect(introActive) {
+        if (!introActive) return@LaunchedEffect
+        if (isEmbed && embedRunning) {
+            embedOsdVisible = true
+            embedOsdTick++
+            embedBarVisible = true
+            embedBarTick++
+        } else if (nativeActive) {
+            controlsVisible = true
+            interactionTick++
+            delay(250)
+            runCatching { skipFocus.requestFocus() }
         }
     }
 
@@ -1463,18 +1569,21 @@ fun InAppPlayerScreen(
                         okKeyboardTick++
                     }
                     if (embedExtrasOpen) {
-                        val actions = embedExtraActions(embedTracks)
+                        val baseActions = embedExtraActions(embedTracks)
+                        val skipOffset = if (introActive) 1 else 0
+                        val markIndex = skipOffset
+                        val total = skipOffset + 1 + baseActions.size
                         return@onPreviewKeyEvent when (event.key) {
                             Key.DirectionLeft -> {
-                                if (!repeat && actions.isNotEmpty()) {
-                                    embedExtrasIndex = (embedExtrasIndex - 1 + actions.size) % actions.size
+                                if (!repeat && total > 0) {
+                                    embedExtrasIndex = (embedExtrasIndex - 1 + total) % total
                                     embedOsdTick++
                                 }
                                 true
                             }
                             Key.DirectionRight -> {
-                                if (!repeat && actions.isNotEmpty()) {
-                                    embedExtrasIndex = (embedExtrasIndex + 1) % actions.size
+                                if (!repeat && total > 0) {
+                                    embedExtrasIndex = (embedExtrasIndex + 1) % total
                                     embedOsdTick++
                                 }
                                 true
@@ -1490,14 +1599,23 @@ fun InAppPlayerScreen(
                             }
                             Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
                                 if (!repeat) {
-                                    if (actions.isEmpty()) {
-                                        embedExtrasOpen = false
-                                        embedOsdVisible = true
-                                        embedOsdTick++
-                                        embedSeekBadge = null
-                                    } else {
-                                        val index = embedExtrasIndex.coerceIn(0, actions.lastIndex)
-                                        openTrackPicker(actions[index])
+                                    val index = embedExtrasIndex.coerceIn(0, (total - 1).coerceAtLeast(0))
+                                    when {
+                                        introActive && index == 0 -> {
+                                            embedExtrasOpen = false
+                                            skipIntroSegment()
+                                        }
+                                        index == markIndex -> markIntroSegmentPoint()
+                                        else -> {
+                                            val action = baseActions.getOrNull(index - markIndex - 1)
+                                            if (action != null) {
+                                                openTrackPicker(action)
+                                            } else {
+                                                embedExtrasOpen = false
+                                                embedOsdVisible = true
+                                                embedOsdTick++
+                                            }
+                                        }
                                     }
                                 }
                                 true
@@ -1843,8 +1961,10 @@ fun InAppPlayerScreen(
                                 }
                                 Spacer(modifier = Modifier.weight(1f))
                                 AppText(
-                                    text = if (embedExtraActions(embedTracks).isEmpty()) {
-                                        l("Cima: barra de tempo · Segure OK: cursor", "Up: timeline · Hold OK: cursor")
+                                    text = if (introActive) {
+                                        l("Baixo: opções · Pular abertura: Baixo + OK", "Down: options · Skip intro: Down + OK")
+                                    } else if (embedExtraActions(embedTracks).isEmpty()) {
+                                        l("Cima: barra de tempo · Baixo: opções · Segure OK: cursor", "Up: timeline · Down: options · Hold OK: cursor")
                                     } else {
                                         l("Cima: barra de tempo · Baixo: opções · Segure OK: cursor", "Up: timeline · Down: options · Hold OK: cursor")
                                     },
@@ -1855,52 +1975,48 @@ fun InAppPlayerScreen(
                                 )
                             }
                             if (embedExtrasOpen) {
-                                val extraActions = embedExtraActions(embedTracks)
+                                val baseActions = embedExtraActions(embedTracks)
                                 val activeText = embedTracks.text.firstOrNull { it.active }?.label
                                 val activeAudio = embedTracks.audio.firstOrNull { it.active }?.label
-                                val extraLabels = extraActions.map { action ->
-                                    when (action) {
-                                        EmbedExtraAction.TEXT ->
-                                            if (activeText != null) "CC: $activeText" else l("CC: desligado", "CC: off")
-                                        EmbedExtraAction.AUDIO ->
-                                            if (activeAudio != null) "${l("Áudio", "Audio")}: $activeAudio"
-                                            else l("Áudio: padrão", "Audio: default")
+                                val extraLabels = buildList {
+                                    if (introActive) add(l("Pular abertura", "Skip intro"))
+                                    add(
+                                        if (introMarkStart == null) l("Marcar intro: início", "Mark intro: start")
+                                        else l("Marcar intro: fim", "Mark intro: end")
+                                    )
+                                    baseActions.forEach { action ->
+                                        add(
+                                            when (action) {
+                                                EmbedExtraAction.TEXT ->
+                                                    if (activeText != null) "CC: $activeText" else l("CC: desligado", "CC: off")
+                                                EmbedExtraAction.AUDIO ->
+                                                    if (activeAudio != null) "${l("Áudio", "Audio")}: $activeAudio"
+                                                    else l("Áudio: padrão", "Audio: default")
+                                            }
+                                        )
                                     }
                                 }
-                                if (extraLabels.isEmpty()) {
-                                    AppText(
-                                        text = l(
-                                            "Sem legendas ou áudio disponíveis neste player.",
-                                            "No subtitles or audio available from this player."
-                                        ),
-                                        size = 12.sp,
-                                        weight = FontWeight.Medium,
-                                        color = Color(0xFFC7CEDB),
-                                        maxLines = 1
-                                    )
-                                } else {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        extraLabels.forEachIndexed { position, label ->
-                                            val selected = position == embedExtrasIndex.coerceIn(0, extraLabels.lastIndex)
-                                            val shape = RoundedCornerShape(8.dp)
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(shape)
-                                                    .background(if (selected) MultiFlixColors.Accent else Color(0x66000000))
-                                                    .border(1.dp, if (selected) Color.White else Color(0x33FFFFFF), shape)
-                                                    .padding(horizontal = 12.dp, vertical = 7.dp)
-                                            ) {
-                                                AppText(
-                                                    text = label,
-                                                    size = 12.sp,
-                                                    weight = FontWeight.SemiBold,
-                                                    color = Color.White,
-                                                    maxLines = 1
-                                                )
-                                            }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    extraLabels.forEachIndexed { position, label ->
+                                        val selected = position == embedExtrasIndex.coerceIn(0, extraLabels.lastIndex)
+                                        val shape = RoundedCornerShape(8.dp)
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(shape)
+                                                .background(if (selected) MultiFlixColors.Accent else Color(0x66000000))
+                                                .border(1.dp, if (selected) Color.White else Color(0x33FFFFFF), shape)
+                                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                                        ) {
+                                            AppText(
+                                                text = label,
+                                                size = 12.sp,
+                                                weight = FontWeight.SemiBold,
+                                                color = Color.White,
+                                                maxLines = 1
+                                            )
                                         }
                                     }
                                 }
@@ -2160,6 +2276,45 @@ fun InAppPlayerScreen(
                 }
             }
 
+            if (introActive && embedRunning && embedKeyboardMode && !embedExtrasOpen && !seekActive) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 22.dp, end = 24.dp)
+                        .clip(PillCorner)
+                        .background(Color(0xD905070C))
+                        .border(1.dp, MultiFlixColors.Accent, PillCorner)
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    AppText(
+                        text = l("Pular abertura · Baixo + OK", "Skip intro · Down + OK"),
+                        size = 12.sp,
+                        weight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
+            }
+
+            if (introHint != null && overlay == PlayerOverlay.NONE) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 24.dp)
+                        .clip(PillCorner)
+                        .background(Color(0xE605070C))
+                        .border(1.dp, MultiFlixColors.AccentWarm, PillCorner)
+                        .padding(horizontal = 18.dp, vertical = 9.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AppText(
+                        text = introHint.orEmpty(),
+                        size = 13.sp,
+                        weight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
+            }
+
             if (seekHint != null && overlay == PlayerOverlay.NONE && mediaError == null && !ended) {
                 Box(
                     modifier = Modifier
@@ -2346,6 +2501,21 @@ fun InAppPlayerScreen(
                                 onFocused = { interactionTick++ }
                             )
                         }
+                        if (introActive) {
+                            PlayerCircleButton(
+                                icon = Icons.Filled.SkipNext,
+                                label = l("Pular abertura", "Skip intro"),
+                                onClick = { skipIntroSegment() },
+                                focusRequester = skipFocus,
+                                onFocused = { interactionTick++ }
+                            )
+                        }
+                        PlayerCircleButton(
+                            icon = Icons.Filled.Add,
+                            label = if (introMarkStart == null) l("Marcar intro", "Mark intro") else l("Marcar fim", "Mark end"),
+                            onClick = { markIntroSegmentPoint() },
+                            onFocused = { interactionTick++ }
+                        )
                         PlayerCircleButton(
                             icon = Icons.AutoMirrored.Filled.PlaylistPlay,
                             label = l("Canais e idiomas", "Channels and languages"),

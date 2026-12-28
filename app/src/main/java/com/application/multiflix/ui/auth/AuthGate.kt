@@ -1,0 +1,597 @@
+package com.application.multiflix.ui.auth
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.application.multiflix.core.auth.AuthActionResult
+import com.application.multiflix.core.auth.AuthRepository
+import com.application.multiflix.core.auth.AuthState
+import com.application.multiflix.core.auth.AuthTime
+import com.application.multiflix.core.auth.EntitlementSnapshot
+import com.application.multiflix.core.auth.PlanDto
+import com.application.multiflix.i18n.AppLanguage
+import com.application.multiflix.i18n.AppStrings
+import com.application.multiflix.i18n.l
+import com.application.multiflix.ui.LocalAppContainer
+import com.application.multiflix.ui.MultiFlixRoot
+import com.application.multiflix.ui.components.AppButton
+import com.application.multiflix.ui.components.AppText
+import com.application.multiflix.ui.components.AppTextField
+import com.application.multiflix.ui.components.ButtonStyle
+import com.application.multiflix.ui.components.FocusOnEnter
+import com.application.multiflix.ui.theme.MultiFlixColors
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private sealed interface AuthRoute {
+    data object Account : AuthRoute
+    data object Login : AuthRoute
+    data object Register : AuthRoute
+    data object Forgot : AuthRoute
+    data class Verify(val email: String) : AuthRoute
+    data class Reset(val email: String) : AuthRoute
+}
+
+/** Dev app gate: 24h free trial or logged-in subscription unlocks MultiFlixRoot. */
+@Composable
+fun AuthGate() {
+    val container = LocalAppContainer.current
+    val repo = container.authRepository
+    val state by repo.state.collectAsState()
+    val language by container.preferences.appLanguage.collectAsState(initial = AppLanguage.PT)
+    LaunchedEffect(language) { AppStrings.updateLanguage(language) }
+    LaunchedEffect(Unit) {
+        repo.initialize()
+        // Periodic entitlement/expiry refresh while the app is open.
+        while (true) {
+            delay(180_000L)
+            if (repo.state.value is AuthState.Ready) repo.refreshEntitlement()
+        }
+    }
+    val routes = remember { mutableStateListOf<AuthRoute>() }
+    val scope = rememberCoroutineScope()
+    fun open(route: AuthRoute) {
+        if (routes.lastOrNull() != route) routes.add(route)
+    }
+    fun closeAll() {
+        routes.clear()
+    }
+    fun back() {
+        if (routes.isNotEmpty()) routes.removeAt(routes.lastIndex)
+    }
+    BackHandler(enabled = routes.isNotEmpty()) { back() }
+
+    val ready = state as? AuthState.Ready
+    val hasAccess = ready?.entitlement?.hasAccess == true
+
+    Box(modifier = Modifier.fillMaxSize().background(MultiFlixColors.Background)) {
+        when (val s = state) {
+            AuthState.Loading -> LoadingScreen()
+            is AuthState.Error -> ErrorScreen(s.message, onRetry = repo::retry)
+            is AuthState.Ready -> {
+                if (hasAccess) {
+                    val accountLabel = accountLabel(s)
+                    MultiFlixRoot(accountLabel = accountLabel, onAccountClick = { open(AuthRoute.Account) })
+                } else {
+                    AccessScreen(
+                        state = s,
+                        onLogin = { open(AuthRoute.Login) },
+                        onRegister = { open(AuthRoute.Register) },
+                        onRefresh = repo::retry,
+                        onLogout = { scope.launch { repo.signOut() } }
+                    )
+                }
+            }
+        }
+        val route = routes.lastOrNull()
+        if (route != null) {
+            AuthOverlay(
+                route = route,
+                onBack = ::back,
+                onOpen = ::open,
+                onDone = ::closeAll,
+                onReplace = { next ->
+                    if (routes.isNotEmpty()) routes.removeAt(routes.lastIndex)
+                    routes.add(next)
+                }
+            )
+        }
+    }
+}
+
+private fun accountLabel(state: AuthState.Ready): String {
+    val e = state.entitlement
+    val email = state.email
+    return when {
+        email != null && e.subscriptionActive -> email
+        email != null -> "${AuthTime.formatRemaining(e.remainingTrialSeconds)} · $email"
+        e.subscriptionActive -> l("Premium", "Premium")
+        else -> l("Grátis ", "Free ") + AuthTime.formatRemaining(e.remainingTrialSeconds)
+    }
+}
+
+@Composable
+private fun LoadingScreen() {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            CircularProgressIndicator(color = MultiFlixColors.Accent, strokeWidth = 3.dp, modifier = Modifier.size(34.dp))
+            AppText(text = l("A preparar a sessão…", "Preparing your session…"), size = 13.sp, color = MultiFlixColors.TextSecondary)
+        }
+    }
+}
+
+@Composable
+private fun ErrorScreen(message: String, onRetry: () -> Unit) {
+    val retryFocus = remember { FocusRequester() }
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(
+            modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth().padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            AppText(text = "MultiFlix-dev", size = 26.sp, weight = FontWeight.Black)
+            AppText(
+                text = message,
+                size = 13.sp,
+                color = MultiFlixColors.TextSecondary,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+            AppButton(text = l("Tentar novamente", "Try again"), onClick = onRetry, style = ButtonStyle.PRIMARY, focusRequester = retryFocus)
+        }
+        FocusOnEnter(retryFocus, delayMs = 150)
+    }
+}
+
+@Composable
+private fun AccessScreen(
+    state: AuthState.Ready,
+    onLogin: () -> Unit,
+    onRegister: () -> Unit,
+    onRefresh: () -> Unit,
+    onLogout: () -> Unit
+) {
+    val e = state.entitlement
+    val firstFocus = remember { FocusRequester() }
+    var plans by remember { mutableStateOf<List<PlanDto>>(emptyList()) }
+    val scope = rememberCoroutineScope()
+    val repo = LocalAppContainer.current.authRepository
+    LaunchedEffect(state.loggedIn) { plans = repo.loadPlans() }
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 720.dp)
+                .fillMaxWidth()
+                .padding(28.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(MultiFlixColors.Surface)
+                .border(1.dp, MultiFlixColors.Outline, RoundedCornerShape(18.dp))
+                .padding(26.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            AppText(text = "MultiFlix-dev", size = 26.sp, weight = FontWeight.Black)
+            if (state.loggedIn) {
+                AppText(text = state.email ?: l("Sessão iniciada", "Signed in"), size = 13.sp, color = MultiFlixColors.TextSecondary)
+                AppText(
+                    text = l(
+                        "As 24 horas grátis terminaram neste dispositivo e a conta não tem uma subscrição ativa. Criar outra conta neste dispositivo não dá novas 24 horas grátis — o período grátis é por dispositivo.",
+                        "The 24 free hours ended on this device and the account has no active subscription. Creating another account on this device does not give new free 24 hours — the free period is per device."
+                    ),
+                    size = 14.sp,
+                    weight = FontWeight.SemiBold,
+                    lineHeight = 20.sp
+                )
+                if (plans.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        plans.forEach { plan ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MultiFlixColors.SurfaceHigh)
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                AppText(text = plan.name.ifBlank { plan.code }, size = 13.sp, weight = FontWeight.SemiBold)
+                                AppText(
+                                    text = "${plan.durationDays} " + l("dias", "days"),
+                                    size = 12.sp,
+                                    color = MultiFlixColors.TextSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+                AppText(
+                    text = l(
+                        "Pagamentos ainda não estão disponíveis nesta versão de desenvolvimento. A subscrição é ativada manualmente pela administração.",
+                        "Payments are not available yet in this development build. Subscriptions are activated manually by admin."
+                    ),
+                    size = 12.sp,
+                    color = MultiFlixColors.Warning,
+                    lineHeight = 18.sp
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AppButton(text = l("Atualizar estado", "Refresh status"), onClick = onRefresh, style = ButtonStyle.SECONDARY)
+                    AppButton(text = l("Sair", "Sign out"), onClick = { scope.launch { onLogout() } }, style = ButtonStyle.DANGER)
+                }
+            } else {
+                AppText(
+                    text = l(
+                        "As 24 horas grátis deste dispositivo terminaram. Entre ou crie uma conta para continuar. Criar uma nova conta neste dispositivo não dá outras 24 horas grátis.",
+                        "The 24 free hours on this device ended. Sign in or create an account to continue. Creating a new account on this device does not give another 24 free hours."
+                    ),
+                    size = 14.sp,
+                    weight = FontWeight.SemiBold,
+                    lineHeight = 20.sp
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AppButton(text = l("Entrar", "Sign in"), onClick = onLogin, style = ButtonStyle.PRIMARY, focusRequester = firstFocus)
+                    AppButton(text = l("Criar conta", "Create account"), onClick = onRegister, style = ButtonStyle.SECONDARY)
+                    AppButton(text = l("Atualizar", "Refresh"), onClick = onRefresh, style = ButtonStyle.GHOST)
+                }
+            }
+            state.notice?.let { notice ->
+                AppText(text = notice, size = 11.sp, color = MultiFlixColors.TextMuted)
+            }
+        }
+    }
+    FocusOnEnter(firstFocus, delayMs = 180)
+}
+
+@Composable
+private fun AuthOverlay(
+    route: AuthRoute,
+    onBack: () -> Unit,
+    onOpen: (AuthRoute) -> Unit,
+    onDone: () -> Unit,
+    onReplace: (AuthRoute) -> Unit
+) {
+    Box(
+        modifier = Modifier.fillMaxSize().background(MultiFlixColors.Background).padding(20.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 620.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(MultiFlixColors.Surface)
+                .border(1.dp, MultiFlixColors.Outline, RoundedCornerShape(18.dp))
+                .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            when (route) {
+                AuthRoute.Account -> AccountScreen(onBack = onBack, onOpen = onOpen, onDone = onDone)
+                AuthRoute.Login -> LoginScreen(onBack = onBack, onOpen = onOpen, onDone = onDone)
+                AuthRoute.Register -> RegisterScreen(onBack = onBack, onOpen = onOpen, onDone = onDone)
+                AuthRoute.Forgot -> ForgotScreen(onBack = onBack, onOpen = onOpen)
+                is AuthRoute.Verify -> VerifyScreen(email = route.email, onBack = onBack, onDone = onDone)
+                is AuthRoute.Reset -> ResetScreen(email = route.email, onBack = onBack, onDone = onDone)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccountScreen(onBack: () -> Unit, onOpen: (AuthRoute) -> Unit, onDone: () -> Unit) {
+    val repo = LocalAppContainer.current.authRepository
+    val state by repo.state.collectAsState()
+    val ready = state as? AuthState.Ready
+    val e = ready?.entitlement
+    val scope = rememberCoroutineScope()
+    val closeFocus = remember { FocusRequester() }
+    var busy by remember { mutableStateOf(false) }
+    AppText(text = l("Conta", "Account"), size = 22.sp, weight = FontWeight.Bold)
+    if (ready?.loggedIn == true) {
+        AppText(text = ready.email ?: "", size = 14.sp, weight = FontWeight.SemiBold)
+        StatusLines(e)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AppButton(
+                text = l("Sair", "Sign out"),
+                onClick = {
+                    busy = true
+                    scope.launch {
+                        repo.signOut()
+                        busy = false
+                        onDone()
+                    }
+                },
+                style = ButtonStyle.DANGER,
+                enabled = !busy,
+                focusRequester = closeFocus
+            )
+            AppButton(text = l("Fechar", "Close"), onClick = onBack, style = ButtonStyle.SECONDARY)
+        }
+    } else {
+        AppText(text = l("Sem sessão iniciada (a usar as 24 horas grátis).", "Not signed in (using the 24 free hours)."), size = 13.sp, color = MultiFlixColors.TextSecondary)
+        StatusLines(e)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AppButton(text = l("Entrar", "Sign in"), onClick = { onOpen(AuthRoute.Login) }, style = ButtonStyle.PRIMARY, focusRequester = closeFocus)
+            AppButton(text = l("Criar conta", "Create account"), onClick = { onOpen(AuthRoute.Register) }, style = ButtonStyle.SECONDARY)
+            AppButton(text = l("Fechar", "Close"), onClick = onBack, style = ButtonStyle.GHOST)
+        }
+    }
+    FocusOnEnter(closeFocus, delayMs = 150)
+}
+
+@Composable
+private fun StatusLines(e: EntitlementSnapshot?) {
+    e ?: return
+    val fmt = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
+    AppText(
+        text = if (e.subscriptionActive) {
+            l("Subscrição ativa", "Active subscription") + (e.planCode?.let { " · $it" } ?: "") +
+                (e.subscriptionExpiresAtMs?.let { " · " + l("até", "until") + " " + fmt.format(Date(it)) } ?: "")
+        } else {
+            l("Período grátis: ", "Free trial: ") + AuthTime.formatRemaining(e.remainingTrialSeconds) + l(" restantes", " left")
+        },
+        size = 13.sp,
+        color = if (e.subscriptionActive) MultiFlixColors.Success else MultiFlixColors.AccentWarm,
+        weight = FontWeight.SemiBold
+    )
+    e.trialExpiresAtMs?.let { ms ->
+        AppText(
+            text = l("Fim das 24 h grátis: ", "24h free ends: ") + fmt.format(Date(ms)),
+            size = 11.sp,
+            color = MultiFlixColors.TextMuted
+        )
+    }
+}
+
+@Composable
+private fun LoginScreen(onBack: () -> Unit, onOpen: (AuthRoute) -> Unit, onDone: () -> Unit) {
+    val repo = LocalAppContainer.current.authRepository
+    val scope = rememberCoroutineScope()
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val firstFocus = remember { FocusRequester() }
+    AppText(text = l("Entrar", "Sign in"), size = 22.sp, weight = FontWeight.Bold)
+    AppTextField(value = email, onValueChange = { email = it }, placeholder = l("E-mail", "Email"), modifier = Modifier.fillMaxWidth(), focusRequester = firstFocus)
+    AppTextField(value = password, onValueChange = { password = it }, placeholder = l("Palavra-passe", "Password"), modifier = Modifier.fillMaxWidth(), visualTransformation = PasswordVisualTransformation(), onImeAction = {
+        if (!busy) {
+            busy = true
+            scope.launch {
+                when (val res = repo.signIn(email, password)) {
+                    AuthActionResult.Ok -> { busy = false; onDone() }
+                    is AuthActionResult.Err -> { busy = false; error = res.message }
+                    else -> { busy = false }
+                }
+            }
+        }
+    })
+    error?.let { AppText(text = it, size = 12.sp, color = MultiFlixColors.Error) }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        AppButton(
+            text = if (busy) l("A entrar…", "Signing in…") else l("Entrar", "Sign in"),
+            onClick = {
+                if (!busy) {
+                    busy = true
+                    scope.launch {
+                        when (val res = repo.signIn(email, password)) {
+                            AuthActionResult.Ok -> { busy = false; onDone() }
+                            is AuthActionResult.Err -> { busy = false; error = res.message }
+                            else -> { busy = false }
+                        }
+                    }
+                }
+            },
+            style = ButtonStyle.PRIMARY,
+            enabled = !busy
+        )
+        AppButton(text = l("Esqueci a senha", "Forgot password"), onClick = { onOpen(AuthRoute.Forgot) }, style = ButtonStyle.SECONDARY, enabled = !busy)
+        AppButton(text = l("Criar conta", "Create account"), onClick = { onOpen(AuthRoute.Register) }, style = ButtonStyle.GHOST, enabled = !busy)
+        AppButton(text = l("Voltar", "Back"), onClick = onBack, style = ButtonStyle.GHOST, enabled = !busy)
+    }
+    FocusOnEnter(firstFocus, delayMs = 150)
+}
+
+@Composable
+private fun RegisterScreen(onBack: () -> Unit, onOpen: (AuthRoute) -> Unit, onDone: () -> Unit) {
+    val repo = LocalAppContainer.current.authRepository
+    val scope = rememberCoroutineScope()
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val firstFocus = remember { FocusRequester() }
+    fun submit() {
+        if (busy) return
+        error = null
+        if (password != confirm) {
+            error = l("As palavras-passe não coincidem.", "Passwords do not match.")
+            return
+        }
+        busy = true
+        scope.launch {
+            when (val res = repo.signUp(email, password)) {
+                AuthActionResult.Ok -> { busy = false; onDone() }
+                is AuthActionResult.NeedsConfirmation -> { busy = false; onOpen(AuthRoute.Verify(res.email)) }
+                is AuthActionResult.Err -> { busy = false; error = res.message }
+            }
+        }
+    }
+    AppText(text = l("Criar conta", "Create account"), size = 22.sp, weight = FontWeight.Bold)
+    AppText(
+        text = l("Vamos enviar um código de 6 dígitos para o seu e-mail.", "We will email you a 6-digit code."),
+        size = 12.sp,
+        color = MultiFlixColors.TextSecondary
+    )
+    AppTextField(value = email, onValueChange = { email = it }, placeholder = l("E-mail", "Email"), modifier = Modifier.fillMaxWidth(), focusRequester = firstFocus)
+    AppTextField(value = password, onValueChange = { password = it }, placeholder = l("Palavra-passe (mín. 6)", "Password (min. 6)"), modifier = Modifier.fillMaxWidth(), visualTransformation = PasswordVisualTransformation())
+    AppTextField(value = confirm, onValueChange = { confirm = it }, placeholder = l("Repetir palavra-passe", "Repeat password"), modifier = Modifier.fillMaxWidth(), visualTransformation = PasswordVisualTransformation(), onImeAction = { submit() })
+    error?.let { AppText(text = it, size = 12.sp, color = MultiFlixColors.Error) }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        AppButton(text = if (busy) l("A criar…", "Creating…") else l("Criar conta", "Create account"), onClick = { submit() }, style = ButtonStyle.PRIMARY, enabled = !busy)
+        AppButton(text = l("Já tenho conta", "I have an account"), onClick = { onOpen(AuthRoute.Login) }, style = ButtonStyle.SECONDARY, enabled = !busy)
+        AppButton(text = l("Voltar", "Back"), onClick = onBack, style = ButtonStyle.GHOST, enabled = !busy)
+    }
+    FocusOnEnter(firstFocus, delayMs = 150)
+}
+
+@Composable
+private fun VerifyScreen(email: String, onBack: () -> Unit, onDone: () -> Unit) {
+    val repo = LocalAppContainer.current.authRepository
+    val scope = rememberCoroutineScope()
+    var code by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    val firstFocus = remember { FocusRequester() }
+    fun submit() {
+        if (busy || code.trim().length < 4) return
+        busy = true
+        message = null
+        scope.launch {
+            when (val res = repo.verifySignup(email, code)) {
+                AuthActionResult.Ok -> { busy = false; onDone() }
+                is AuthActionResult.Err -> { busy = false; message = res.message }
+                else -> { busy = false }
+            }
+        }
+    }
+    AppText(text = l("Confirmar e-mail", "Confirm email"), size = 22.sp, weight = FontWeight.Bold)
+    AppText(
+        text = l("Introduza o código de 6 dígitos enviado para ", "Enter the 6-digit code sent to ") + email,
+        size = 13.sp,
+        color = MultiFlixColors.TextSecondary,
+        lineHeight = 19.sp
+    )
+    AppTextField(value = code, onValueChange = { code = it.filter { ch -> ch.isDigit() }.take(10) }, placeholder = "000000", modifier = Modifier.fillMaxWidth(), focusRequester = firstFocus, onImeAction = { submit() })
+    message?.let { AppText(text = it, size = 12.sp, color = MultiFlixColors.Error) }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        AppButton(text = if (busy) l("A confirmar…", "Confirming…") else l("Confirmar", "Confirm"), onClick = { submit() }, style = ButtonStyle.PRIMARY, enabled = !busy)
+        AppButton(
+            text = l("Reenviar código", "Resend code"),
+            onClick = {
+                if (!busy) {
+                    busy = true
+                    scope.launch {
+                        when (val res = repo.resendSignup(email)) {
+                            AuthActionResult.Ok -> message = l("Código reenviado.", "Code resent.")
+                            is AuthActionResult.Err -> message = res.message
+                            else -> Unit
+                        }
+                        busy = false
+                    }
+                }
+            },
+            style = ButtonStyle.SECONDARY,
+            enabled = !busy
+        )
+        AppButton(text = l("Voltar", "Back"), onClick = onBack, style = ButtonStyle.GHOST, enabled = !busy)
+    }
+    FocusOnEnter(firstFocus, delayMs = 150)
+}
+
+@Composable
+private fun ForgotScreen(onBack: () -> Unit, onOpen: (AuthRoute) -> Unit) {
+    val repo = LocalAppContainer.current.authRepository
+    val scope = rememberCoroutineScope()
+    var email by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val firstFocus = remember { FocusRequester() }
+    fun submit() {
+        if (busy) return
+        busy = true
+        error = null
+        scope.launch {
+            when (val res = repo.requestPasswordReset(email)) {
+                AuthActionResult.Ok -> { busy = false; onOpen(AuthRoute.Reset(email.trim().lowercase())) }
+                is AuthActionResult.Err -> { busy = false; error = res.message }
+                else -> busy = false
+            }
+        }
+    }
+    AppText(text = l("Esqueci a palavra-passe", "Forgot password"), size = 22.sp, weight = FontWeight.Bold)
+    AppText(
+        text = l("Vamos enviar um código de 6 dígitos para o seu e-mail.", "We will send a 6-digit code to your email."),
+        size = 12.sp,
+        color = MultiFlixColors.TextSecondary
+    )
+    AppTextField(value = email, onValueChange = { email = it }, placeholder = l("E-mail", "Email"), modifier = Modifier.fillMaxWidth(), focusRequester = firstFocus, onImeAction = { submit() })
+    error?.let { AppText(text = it, size = 12.sp, color = MultiFlixColors.Error) }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        AppButton(text = if (busy) l("A enviar…", "Sending…") else l("Enviar código", "Send code"), onClick = { submit() }, style = ButtonStyle.PRIMARY, enabled = !busy)
+        AppButton(text = l("Voltar", "Back"), onClick = onBack, style = ButtonStyle.SECONDARY, enabled = !busy)
+    }
+    FocusOnEnter(firstFocus, delayMs = 150)
+}
+
+@Composable
+private fun ResetScreen(email: String, onBack: () -> Unit, onDone: () -> Unit) {
+    val repo = LocalAppContainer.current.authRepository
+    val scope = rememberCoroutineScope()
+    var code by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    val firstFocus = remember { FocusRequester() }
+    fun submit() {
+        if (busy) return
+        message = null
+        if (password != confirm) {
+            message = l("As palavras-passe não coincidem.", "Passwords do not match.")
+            return
+        }
+        busy = true
+        scope.launch {
+            when (val res = repo.resetPassword(email, code, password)) {
+                AuthActionResult.Ok -> { busy = false; onDone() }
+                is AuthActionResult.Err -> { busy = false; message = res.message }
+                else -> { busy = false }
+            }
+        }
+    }
+    AppText(text = l("Nova palavra-passe", "New password"), size = 22.sp, weight = FontWeight.Bold)
+    AppText(
+        text = l("Introduza o código enviado para ", "Enter the code sent to ") + email,
+        size = 13.sp,
+        color = MultiFlixColors.TextSecondary
+    )
+    AppTextField(value = code, onValueChange = { code = it.filter { ch -> ch.isDigit() }.take(10) }, placeholder = l("Código de 6 dígitos", "6-digit code"), modifier = Modifier.fillMaxWidth(), focusRequester = firstFocus)
+    AppTextField(value = password, onValueChange = { password = it }, placeholder = l("Nova palavra-passe (mín. 6)", "New password (min. 6)"), modifier = Modifier.fillMaxWidth(), visualTransformation = PasswordVisualTransformation())
+    AppTextField(value = confirm, onValueChange = { confirm = it }, placeholder = l("Repetir palavra-passe", "Repeat password"), modifier = Modifier.fillMaxWidth(), visualTransformation = PasswordVisualTransformation(), onImeAction = { submit() })
+    message?.let { AppText(text = it, size = 12.sp, color = MultiFlixColors.Error) }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        AppButton(text = if (busy) l("A guardar…", "Saving…") else l("Guardar", "Save"), onClick = { submit() }, style = ButtonStyle.PRIMARY, enabled = !busy)
+        AppButton(text = l("Voltar", "Back"), onClick = onBack, style = ButtonStyle.GHOST, enabled = !busy)
+    }
+    FocusOnEnter(firstFocus, delayMs = 150)
+}

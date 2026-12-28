@@ -33,11 +33,16 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.application.multiflix"
+        // Dev build (branch "dev"): separate app id so it installs beside the production app.
+        applicationId = "com.application.multiflix.dev"
         minSdk = 26
         targetSdk = 35
-        versionCode = (providers.gradleProperty("multiflix.versionCode").orNull ?: "10207").toInt()
-        versionName = providers.gradleProperty("multiflix.versionName").orNull ?: "1.2.7"
+        versionCode = (providers.gradleProperty("multiflix.versionCode").orNull ?: "10300").toInt()
+        versionName = providers.gradleProperty("multiflix.versionName").orNull ?: "1.3.0-dev"
+
+        buildConfigField("boolean", "DEV_BUILD", "true")
+        buildConfigField("String", "SUPABASE_URL", "\"https://mkcyzocumhybzliaepby.supabase.co\"")
+        buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"sb_publishable_0w5RwhltKViQeOB2rFErQA_zTXs34UR\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

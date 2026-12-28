@@ -165,14 +165,16 @@ fun SettingsScreen() {
                         focusRequester = languageFocus
                     )
                 }
-                item(key = "update") {
-                    UpdateCard(
-                        state = updateState,
-                        currentVersionName = BuildConfig.VERSION_NAME,
-                        currentVersionCode = BuildConfig.VERSION_CODE,
-                        onCheck = container.appUpdater::checkForUpdate,
-                        onInstall = container.appUpdater::downloadAndInstall
-                    )
+                if (!BuildConfig.DEV_BUILD) {
+                    item(key = "update") {
+                        UpdateCard(
+                            state = updateState,
+                            currentVersionName = BuildConfig.VERSION_NAME,
+                            currentVersionCode = BuildConfig.VERSION_CODE,
+                            onCheck = container.appUpdater::checkForUpdate,
+                            onInstall = container.appUpdater::downloadAndInstall
+                        )
+                    }
                 }
                 item(key = "advanced") {
                     AdvancedSettingsCard(

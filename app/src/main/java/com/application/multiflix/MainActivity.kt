@@ -16,7 +16,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.application.multiflix.ui.LocalAppContainer
-import com.application.multiflix.ui.MultiFlixRoot
+import com.application.multiflix.ui.auth.AuthGate
 import com.application.multiflix.ui.theme.MultiFlixColors
 import com.application.multiflix.ui.theme.MultiFlixTheme
 
@@ -25,6 +25,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // Coming back to the app refreshes visible screens quietly when their data is stale.
         (application as MultiFlixApp).container.signalRefresh()
+        // Dev app: re-check the 24h trial / subscription entitlement on resume.
+        (application as MultiFlixApp).container.authRepository.refreshEntitlement()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -47,7 +49,7 @@ class MainActivity : ComponentActivity() {
             MultiFlixTheme {
                 CompositionLocalProvider(LocalAppContainer provides container) {
                     Box(modifier = Modifier.fillMaxSize().background(MultiFlixColors.Background)) {
-                        MultiFlixRoot()
+                        AuthGate()
                     }
                 }
             }

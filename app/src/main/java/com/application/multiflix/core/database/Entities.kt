@@ -25,3 +25,13 @@ data class CatalogCacheEntity(
     val payloadJson: String,
     val cachedAt: Long
 )
+
+/** Manual/cached intro segment (seconds) for one movie or episode content key. */
+@Entity(tableName = "intro_segments")
+data class IntroSegmentEntity(
+    @PrimaryKey val contentKey: String,
+    val startSeconds: Double,
+    val endSeconds: Double,
+    val source: String,
+    val updatedAt: Long
+)

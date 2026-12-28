@@ -1,6 +1,7 @@
 package com.application.multiflix.di
 
 import android.content.Context
+import com.application.multiflix.core.auth.AuthRepository
 import com.application.multiflix.core.database.AppDatabase
 import com.application.multiflix.core.datastore.UserPreferences
 import com.application.multiflix.data.live.LiveRepository
@@ -74,6 +75,9 @@ class AppContainer(context: Context) {
         })
         .cache(httpCache)
         .build()
+
+    /** Dev auth, 24h trial and entitlement (Supabase). */
+    val authRepository: AuthRepository = AuthRepository(appContext, httpClient, applicationScope)
 
     val healthChecker = SourceHealthChecker(httpClient, clock = clock)
     private val remoteConfigFetcher = RemoteConfigFetcher(httpClient)

@@ -23,11 +23,14 @@ class MultiFlixApp : Application() {
         }
         // Update check at app start, then again every hour while the app is being used.
         // The popup only appears on the normal menu tabs; Settings has the manual check.
-        container.applicationScope.launch {
-            delay(4_000)
-            while (true) {
-                container.appUpdater.checkForUpdate()
-                delay(60 * 60 * 1000L)
+        // Dev build: never check the production GitHub release from the dev app.
+        if (!BuildConfig.DEV_BUILD) {
+            container.applicationScope.launch {
+                delay(4_000)
+                while (true) {
+                    container.appUpdater.checkForUpdate()
+                    delay(60 * 60 * 1000L)
+                }
             }
         }
         // Keep the system Watch Next row in line with the app's "recently opened" list.
