@@ -40,12 +40,14 @@ import com.application.multiflix.core.auth.AuthState
 import com.application.multiflix.core.auth.AuthTime
 import com.application.multiflix.core.auth.EntitlementSnapshot
 import com.application.multiflix.core.auth.PlanDto
+import com.application.multiflix.core.auth.SubscriptionAlerts
 import com.application.multiflix.i18n.AppLanguage
 import com.application.multiflix.i18n.AppStrings
 import com.application.multiflix.i18n.l
 import com.application.multiflix.ui.LocalAppContainer
 import com.application.multiflix.ui.MultiFlixRoot
 import com.application.multiflix.ui.components.AppButton
+import com.application.multiflix.ui.components.AppDialog
 import com.application.multiflix.ui.components.AppText
 import com.application.multiflix.ui.components.AppTextField
 import com.application.multiflix.ui.components.ButtonStyle
@@ -97,6 +99,41 @@ fun AuthGate() {
 
     val ready = state as? AuthState.Ready
     val hasAccess = ready?.entitlement?.hasAccess == true
+    var settingsOpenRequest by remember { mutableStateOf(0) }
+    var isPlayingFullscreen by remember { mutableStateOf(false) }
+    var trialPopupEmail by remember { mutableStateOf<String?>(null) }
+    var warningDismissedAtMs by remember { mutableStateOf(0L) }
+    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+
+    // Minute ticker for the 24 h subscription-expiry warning and idle re-arm.
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+
+    // One-time free-trial popup on first sign-in per account on this device.
+    LaunchedEffect(ready?.loggedIn, ready?.email, ready?.entitlement?.isAdmin, ready?.entitlement?.subscriptionActive) {
+        val s = state as? AuthState.Ready ?: return@LaunchedEffect
+        val email = s.email?.trim()?.lowercase().orEmpty()
+        val e = s.entitlement
+        if (!s.loggedIn || email.isBlank() || e.isAdmin || e.subscriptionActive) return@LaunchedEffect
+        if (!container.preferences.hasShownLoginTrialPopup(email)) {
+            container.preferences.markLoginTrialPopupShown(email)
+            trialPopupEmail = email
+        }
+    }
+
+    val entitlement = ready?.entitlement
+    val showSubscriptionWarning = ready?.loggedIn == true &&
+        routes.isEmpty() && !isPlayingFullscreen &&
+        SubscriptionAlerts.shouldShowWarning(
+            active = entitlement?.subscriptionActive == true,
+            expiresAtMs = entitlement?.subscriptionExpiresAtMs,
+            nowMs = nowMs,
+            dismissedAtMs = warningDismissedAtMs
+        )
 
     Box(modifier = Modifier.fillMaxSize().background(MultiFlixColors.Background)) {
         when (val s = state) {
@@ -105,7 +142,12 @@ fun AuthGate() {
             is AuthState.Ready -> {
                 if (hasAccess) {
                     val accountLabel = accountLabel(s)
-                    MultiFlixRoot(accountLabel = accountLabel, onAccountClick = { open(AuthRoute.Account) })
+                    MultiFlixRoot(
+                        accountLabel = accountLabel,
+                        onAccountClick = { open(AuthRoute.Account) },
+                        openSettingsRequest = settingsOpenRequest,
+                        onFullscreenChange = { isPlayingFullscreen = it }
+                    )
                 } else {
                     AccessScreen(
                         state = s,
@@ -129,6 +171,78 @@ fun AuthGate() {
                     routes.add(next)
                 }
             )
+        }
+
+        val trialEmail = trialPopupEmail
+        if (trialEmail != null && routes.isEmpty() && ready?.loggedIn == true &&
+            ready.email?.trim()?.lowercase() == trialEmail
+        ) {
+            val e = ready.entitlement
+            AppDialog(
+                title = l("Período grátis de 24 h", "24-hour free trial"),
+                onDismiss = { trialPopupEmail = null }
+            ) {
+                AppText(
+                    text = if (e.remainingTrialSeconds > 0L) {
+                        l(
+                            "O período grátis deste dispositivo termina em ${AuthTime.formatRemaining(e.remainingTrialSeconds)}. Para continuar depois, renove a subscrição (pagamento disponível em breve).",
+                            "The free trial on this device ends in ${AuthTime.formatRemaining(e.remainingTrialSeconds)}. To continue after it ends, renew your subscription (payment available soon)."
+                        )
+                    } else {
+                        l(
+                            "O período grátis de 24 horas deste dispositivo terminou. Para continuar, renove a subscrição (pagamento disponível em breve).",
+                            "The 24-hour free trial on this device has ended. To continue, renew your subscription (payment available soon)."
+                        )
+                    },
+                    size = 13.sp,
+                    color = MultiFlixColors.TextSecondary,
+                    lineHeight = 19.sp
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AppButton(
+                        text = l("Entendi", "Got it"),
+                        onClick = { trialPopupEmail = null },
+                        style = ButtonStyle.PRIMARY
+                    )
+                }
+            }
+        }
+
+        if (showSubscriptionWarning && routes.isEmpty() && !isPlayingFullscreen) {
+            val expiryMs = entitlement?.subscriptionExpiresAtMs
+            if (expiryMs != null) {
+                val fmt = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
+                val remaining = AuthTime.formatRemaining(((expiryMs - nowMs) / 1000L).coerceAtLeast(0L))
+                AppDialog(
+                    title = l("Subscrição perto de terminar", "Subscription ending soon"),
+                    onDismiss = { warningDismissedAtMs = nowMs }
+                ) {
+                    AppText(
+                        text = l(
+                            "A sua subscrição termina em $remaining (${fmt.format(Date(expiryMs))}). Renove para continuar sem interrupções. Pagamento disponível em breve.",
+                            "Your subscription ends in $remaining (${fmt.format(Date(expiryMs))}). Renew to keep watching without interruption. Payment available soon."
+                        ),
+                        size = 13.sp,
+                        color = MultiFlixColors.TextSecondary,
+                        lineHeight = 19.sp
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AppButton(
+                            text = l("Ver subscrição", "View subscription"),
+                            onClick = {
+                                warningDismissedAtMs = nowMs
+                                settingsOpenRequest += 1
+                            },
+                            style = ButtonStyle.PRIMARY
+                        )
+                        AppButton(
+                            text = l("Depois", "Later"),
+                            onClick = { warningDismissedAtMs = nowMs },
+                            style = ButtonStyle.SECONDARY
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -489,7 +603,7 @@ private fun RegisterScreen(onBack: () -> Unit, onOpen: (AuthRoute) -> Unit, onDo
     }
     AppText(text = l("Criar conta", "Create account"), size = 22.sp, weight = FontWeight.Bold)
     AppText(
-        text = l("Vamos enviar um código de 6 dígitos para o seu e-mail.", "We will email you a 6-digit code."),
+        text = l("Vamos enviar um código de 8 dígitos para o seu e-mail.", "We will email you an 8-digit code."),
         size = 12.sp,
         color = MultiFlixColors.TextSecondary
     )
@@ -527,7 +641,7 @@ private fun VerifyScreen(email: String, onBack: () -> Unit, onDone: () -> Unit) 
     }
     AppText(text = l("Confirmar e-mail", "Confirm email"), size = 22.sp, weight = FontWeight.Bold)
     AppText(
-        text = l("Introduza o código de 6 dígitos enviado para ", "Enter the 6-digit code sent to ") + email,
+        text = l("Introduza o código de 8 dígitos enviado para ", "Enter the 8-digit code sent to ") + email,
         size = 13.sp,
         color = MultiFlixColors.TextSecondary,
         lineHeight = 19.sp
@@ -581,7 +695,7 @@ private fun ForgotScreen(onBack: () -> Unit, onOpen: (AuthRoute) -> Unit) {
     }
     AppText(text = l("Esqueci a palavra-passe", "Forgot password"), size = 22.sp, weight = FontWeight.Bold)
     AppText(
-        text = l("Vamos enviar um código de 6 dígitos para o seu e-mail.", "We will send a 6-digit code to your email."),
+        text = l("Vamos enviar um código de 8 dígitos para o seu e-mail.", "We will send an 8-digit code to your email."),
         size = 12.sp,
         color = MultiFlixColors.TextSecondary
     )
@@ -626,7 +740,7 @@ private fun ResetScreen(email: String, onBack: () -> Unit, onDone: () -> Unit) {
         size = 13.sp,
         color = MultiFlixColors.TextSecondary
     )
-    AppTextField(value = code, onValueChange = { code = it.filter { ch -> ch.isDigit() }.take(10) }, placeholder = l("Código de 6 dígitos", "6-digit code"), modifier = Modifier.fillMaxWidth(), focusRequester = firstFocus)
+    AppTextField(value = code, onValueChange = { code = it.filter { ch -> ch.isDigit() }.take(10) }, placeholder = l("Código de 8 dígitos", "8-digit code"), modifier = Modifier.fillMaxWidth(), focusRequester = firstFocus)
     AppTextField(value = password, onValueChange = { password = it }, placeholder = l("Nova palavra-passe (mín. 6)", "New password (min. 6)"), modifier = Modifier.fillMaxWidth(), visualTransformation = PasswordVisualTransformation())
     AppTextField(value = confirm, onValueChange = { confirm = it }, placeholder = l("Repetir palavra-passe", "Repeat password"), modifier = Modifier.fillMaxWidth(), visualTransformation = PasswordVisualTransformation(), onImeAction = { submit() })
     message?.let { AppText(text = it, size = 12.sp, color = MultiFlixColors.Error) }

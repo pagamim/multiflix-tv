@@ -78,6 +78,25 @@ data class EntitlementSnapshot(
     val isTrialOnly: Boolean get() = hasAccess && !subscriptionActive && !isAdmin
 }
 
+/** Rules for the paid-subscription expiry warning popup (shown at start and after idle). */
+object SubscriptionAlerts {
+    const val WARNING_WINDOW_MS = 24L * 60L * 60L * 1000L
+    const val IDLE_REARM_MS = 30L * 60L * 1000L
+
+    fun isExpiringWithin24h(active: Boolean, expiresAtMs: Long?, nowMs: Long): Boolean =
+        active && expiresAtMs != null && expiresAtMs > nowMs && expiresAtMs - nowMs <= WARNING_WINDOW_MS
+
+    fun shouldShowWarning(
+        active: Boolean,
+        expiresAtMs: Long?,
+        nowMs: Long,
+        dismissedAtMs: Long
+    ): Boolean {
+        if (!isExpiringWithin24h(active, expiresAtMs, nowMs)) return false
+        return dismissedAtMs <= 0L || nowMs - dismissedAtMs >= IDLE_REARM_MS
+    }
+}
+
 /** Server-free helpers for Supabase ISO timestamps ("2026-12-28T16:39:59.717705+00:00" or Z). */
 object AuthTime {
     fun parseEpochMs(iso: String?): Long? {

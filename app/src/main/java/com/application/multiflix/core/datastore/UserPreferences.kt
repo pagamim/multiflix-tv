@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.application.multiflix.data.source.JsonCodec
 import com.application.multiflix.i18n.AppLanguage
@@ -37,6 +38,21 @@ class UserPreferences(private val context: Context) : SourcePreferences {
         val SEARCH_HISTORY = stringPreferencesKey("search_history_json")
         val APP_LANGUAGE = stringPreferencesKey("app_language")
         val LAST_SEEN_VERSION_CODE = intPreferencesKey("last_seen_version_code")
+        val LOGIN_TRIAL_POPUP_SHOWN = stringSetPreferencesKey("login_trial_popup_shown_emails")
+    }
+
+    /** Emails that already saw the one-time free-trial popup after signing in on this device. */
+    suspend fun hasShownLoginTrialPopup(email: String): Boolean {
+        val key = email.trim().lowercase()
+        return dataStore.data.first()[Keys.LOGIN_TRIAL_POPUP_SHOWN]?.contains(key) == true
+    }
+
+    suspend fun markLoginTrialPopupShown(email: String) {
+        val key = email.trim().lowercase()
+        dataStore.edit { prefs ->
+            val current = prefs[Keys.LOGIN_TRIAL_POPUP_SHOWN] ?: emptySet()
+            prefs[Keys.LOGIN_TRIAL_POPUP_SHOWN] = current + key
+        }
     }
 
     /** Version code the user last ran; used to show the release notes once after an update. */

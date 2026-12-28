@@ -61,4 +61,18 @@ class AuthModelsTest {
         assertTrue(admin.hasAccess)
         assertFalse(admin.isTrialOnly)
     }
+
+    @Test
+    fun subscriptionWarningFiresWithin24hAndRearmsAfterIdleDismiss() {
+        val now = 1_000_000_000L
+        val in12h = now + 12L * 60L * 60L * 1000L
+        val in48h = now + 48L * 60L * 60L * 1000L
+        val before = now - 1_000L
+        assertTrue(SubscriptionAlerts.shouldShowWarning(true, in12h, now, 0L))
+        assertFalse(SubscriptionAlerts.shouldShowWarning(false, in12h, now, 0L))
+        assertFalse(SubscriptionAlerts.shouldShowWarning(true, in48h, now, 0L))
+        assertFalse(SubscriptionAlerts.shouldShowWarning(true, before, now, 0L))
+        assertFalse(SubscriptionAlerts.shouldShowWarning(true, in12h, now, now - 60_000L))
+        assertTrue(SubscriptionAlerts.shouldShowWarning(true, in12h, now, now - SubscriptionAlerts.IDLE_REARM_MS))
+    }
 }

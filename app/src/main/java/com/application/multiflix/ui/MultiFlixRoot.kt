@@ -196,7 +196,9 @@ private fun isRootScreenOf(tab: NavTab, screen: Screen): Boolean = when (tab) {
 @Composable
 fun MultiFlixRoot(
     accountLabel: String? = null,
-    onAccountClick: (() -> Unit)? = null
+    onAccountClick: (() -> Unit)? = null,
+    openSettingsRequest: Int = 0,
+    onFullscreenChange: (Boolean) -> Unit = {}
 ) {
     val container = LocalAppContainer.current
     var nextEntryId by remember { mutableStateOf(1L) }
@@ -372,6 +374,12 @@ fun MultiFlixRoot(
             currentTab != NavTab.HOME -> selectTab(NavTab.HOME)
         }
     }
+
+    // AuthGate asks to open Settings (e.g. from the subscription expiry warning).
+    LaunchedEffect(openSettingsRequest) {
+        if (openSettingsRequest > 0) selectTab(NavTab.SETTINGS)
+    }
+    LaunchedEffect(isFullscreen) { onFullscreenChange(isFullscreen) }
 
     ProvideVisibleOnlyBringIntoView {
     Box(modifier = Modifier.fillMaxSize().background(MultiFlixColors.Background)) {

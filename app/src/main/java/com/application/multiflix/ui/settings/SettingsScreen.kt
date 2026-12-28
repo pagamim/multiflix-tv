@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -48,6 +49,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.CircularProgressIndicator
 import com.application.multiflix.BuildConfig
+import com.application.multiflix.core.auth.AuthState
+import com.application.multiflix.core.auth.AuthTime
+import com.application.multiflix.core.auth.EntitlementSnapshot
+import com.application.multiflix.core.auth.PlanDto
 import com.application.multiflix.domain.model.HomeRowConfig
 import com.application.multiflix.domain.model.SourceConfig
 import com.application.multiflix.i18n.AppLanguage
@@ -69,6 +74,9 @@ import com.application.multiflix.ui.components.HealthBadge
 import com.application.multiflix.ui.components.SmallBadge
 import com.application.multiflix.ui.components.SnackbarMessage
 import com.application.multiflix.ui.theme.MultiFlixColors
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import com.application.multiflix.update.UpdateState
 import java.time.Instant
 import java.time.ZoneId
@@ -82,6 +90,7 @@ private sealed interface SettingsDialog {
     data object AddAlternate : SettingsDialog
     data object RemoteUrl : SettingsDialog
     data object Import : SettingsDialog
+    data object RenewSubscription : SettingsDialog
 }
 
 private const val ADVANCED_PASSWORD = "flixadmin"
@@ -94,6 +103,10 @@ fun SettingsScreen() {
     val action by vm.actionState.collectAsState()
     val updateState by container.appUpdater.state.collectAsState()
     val language by container.preferences.appLanguage.collectAsState(initial = AppLanguage.PT)
+    val authState by container.authRepository.state.collectAsState()
+    val plans by produceState<List<PlanDto>>(initialValue = emptyList()) {
+        value = container.authRepository.loadPlans()
+    }
     var dialog by remember { mutableStateOf<SettingsDialog?>(null) }
     var advancedUnlocked by rememberSaveable { mutableStateOf(false) }
     var showPassword by remember { mutableStateOf(false) }
@@ -149,14 +162,22 @@ fun SettingsScreen() {
                         AppText(text = l("Configurações", "Settings"), size = 24.sp, weight = FontWeight.Bold, maxLines = 1)
                         AppText(
                             text = l(
-                                "Idioma, atualizações, configurações avançadas e sobre",
-                                "Language, updates, advanced settings and about"
+                                "Subscrição, idioma, atualizações, configurações avançadas e sobre",
+                                "Subscription, language, updates, advanced settings and about"
                             ),
                             size = 12.sp,
                             color = MultiFlixColors.TextSecondary,
                             maxLines = 1
                         )
                     }
+                }
+                item(key = "subscription") {
+                    SubscriptionCard(
+                        authState = authState,
+                        plans = plans,
+                        onRenew = { dialog = SettingsDialog.RenewSubscription },
+                        onRefresh = container.authRepository::refreshEntitlement
+                    )
                 }
                 item(key = "language") {
                     LanguageCard(
@@ -258,6 +279,11 @@ fun SettingsScreen() {
             onDismiss = { dialog = null },
             multiline = true
         )
+        SettingsDialog.RenewSubscription -> RenewSubscriptionDialog(
+            plans = plans,
+            onRefresh = container.authRepository::refreshEntitlement,
+            onDismiss = { dialog = null }
+        )
         null -> Unit
     }
 
@@ -267,6 +293,191 @@ fun SettingsScreen() {
             onSaveFile = vm::saveExportToFile,
             onDismiss = vm::clearExport
         )
+    }
+}
+
+@Composable
+private fun SubscriptionCard(
+    authState: AuthState,
+    plans: List<PlanDto>,
+    onRenew: () -> Unit,
+    onRefresh: () -> Unit
+) {
+    val ready = authState as? AuthState.Ready
+    val e = ready?.entitlement
+    val fmt = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
+    SectionCard {
+        AppText(
+            text = l("Subscrição", "Subscription"),
+            size = 15.sp,
+            weight = FontWeight.Bold,
+            maxLines = 1
+        )
+        if (ready?.loggedIn == true) {
+            AppText(
+                text = ready.email ?: "",
+                size = 12.sp,
+                color = MultiFlixColors.TextMuted,
+                maxLines = 1
+            )
+        }
+        if (e == null) {
+            AppText(
+                text = l("Estado da subscrição indisponível.", "Subscription status unavailable."),
+                size = 12.sp,
+                color = MultiFlixColors.TextSecondary
+            )
+        } else {
+            SubscriptionStatus(e, fmt)
+        }
+        if (plans.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                plans.forEach { plan ->
+                    AppText(
+                        text = planSummary(plan),
+                        size = 12.sp,
+                        color = MultiFlixColors.TextSecondary,
+                        lineHeight = 17.sp
+                    )
+                }
+            }
+        }
+        AppText(
+            text = l(
+                "Os pagamentos e a renovação estarão disponíveis numa próxima versão. A subscrição é ativada manualmente pela administração.",
+                "Payments and renewal will be available in a future release. Subscriptions are activated manually by admin."
+            ),
+            size = 12.sp,
+            color = MultiFlixColors.Warning,
+            lineHeight = 17.sp
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            AppButton(
+                text = l("Renovar subscrição", "Renew subscription"),
+                onClick = onRenew,
+                style = ButtonStyle.PRIMARY
+            )
+            AppButton(
+                text = l("Atualizar estado", "Refresh status"),
+                onClick = onRefresh,
+                style = ButtonStyle.SECONDARY
+            )
+        }
+    }
+}
+
+@Composable
+private fun SubscriptionStatus(e: EntitlementSnapshot, fmt: SimpleDateFormat) {
+    when {
+        e.isAdmin -> AppText(
+            text = l("Administrador — acesso total", "Admin — full access"),
+            size = 13.sp,
+            color = MultiFlixColors.Accent,
+            weight = FontWeight.SemiBold
+        )
+        e.subscriptionActive -> {
+            AppText(
+                text = l("Subscrição ativa", "Active subscription") +
+                    (e.planCode?.let { " · $it" } ?: ""),
+                size = 13.sp,
+                color = MultiFlixColors.Success,
+                weight = FontWeight.SemiBold
+            )
+            e.subscriptionExpiresAtMs?.let { ms ->
+                AppText(
+                    text = l("Termina em ", "Ends on ") + fmt.format(Date(ms)),
+                    size = 11.sp,
+                    color = MultiFlixColors.TextMuted
+                )
+            }
+        }
+        e.remainingTrialSeconds > 0L -> {
+            AppText(
+                text = l("Período grátis: ", "Free trial: ") +
+                    AuthTime.formatRemaining(e.remainingTrialSeconds) +
+                    l(" restantes", " left"),
+                size = 13.sp,
+                color = MultiFlixColors.AccentWarm,
+                weight = FontWeight.SemiBold
+            )
+            e.trialExpiresAtMs?.let { ms ->
+                AppText(
+                    text = l("Fim das 24 h grátis: ", "24h free ends: ") + fmt.format(Date(ms)),
+                    size = 11.sp,
+                    color = MultiFlixColors.TextMuted
+                )
+            }
+        }
+        else -> AppText(
+            text = l("Período grátis terminado", "Free trial ended"),
+            size = 13.sp,
+            color = MultiFlixColors.Warning,
+            weight = FontWeight.SemiBold
+        )
+    }
+}
+
+private fun planSummary(plan: PlanDto): String {
+    val name = plan.name.ifBlank { plan.code }
+    val price = when {
+        plan.priceBrlCents != null && plan.priceBrlCents > 0 ->
+            "R$ " + String.format(Locale.US, "%.2f", plan.priceBrlCents / 100.0).replace('.', ',')
+        plan.priceEurCents != null && plan.priceEurCents > 0 ->
+            String.format(Locale.US, "€ %.2f", plan.priceEurCents / 100.0)
+        else -> l("Grátis (dev)", "Free (dev)")
+    }
+    return "$name · ${plan.durationDays} ${l("dias", "days")} · $price"
+}
+
+@Composable
+private fun RenewSubscriptionDialog(
+    plans: List<PlanDto>,
+    onRefresh: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AppDialog(
+        title = l("Renovar subscrição", "Renew subscription"),
+        onDismiss = onDismiss
+    ) {
+        AppText(
+            text = l(
+                "Os pagamentos e a renovação estarão disponíveis numa próxima versão. A subscrição é ativada manualmente pela administração.",
+                "Payments and renewal will be available in a future release. Subscriptions are activated manually by admin."
+            ),
+            size = 12.sp,
+            color = MultiFlixColors.TextSecondary,
+            lineHeight = 17.sp
+        )
+        if (plans.isEmpty()) {
+            AppText(
+                text = l("Nenhum plano disponível neste momento.", "No plans available right now."),
+                size = 12.sp,
+                color = MultiFlixColors.TextMuted
+            )
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                plans.forEach { plan ->
+                    AppText(
+                        text = planSummary(plan),
+                        size = 12.sp,
+                        color = MultiFlixColors.TextSecondary,
+                        lineHeight = 17.sp
+                    )
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            AppButton(
+                text = l("Atualizar estado", "Refresh status"),
+                onClick = onRefresh,
+                style = ButtonStyle.SECONDARY
+            )
+            AppButton(
+                text = l("Fechar", "Close"),
+                onClick = onDismiss,
+                style = ButtonStyle.PRIMARY
+            )
+        }
     }
 }
 
