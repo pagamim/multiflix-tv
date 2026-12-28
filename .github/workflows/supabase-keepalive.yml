@@ -1,0 +1,41 @@
+name: Supabase keep-alive
+
+on:
+  schedule:
+    # Daily at 05:17 UTC — keeps the Supabase Free project active (paused after 7 days of low activity).
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-keepalive
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    name: Ping Supabase REST API
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Query public plans table
+        env:
+          SUPABASE_URL: https://mkcyzocumhybzliaepby.supabase.co
+          # Publishable (client) key — safe in public code; RLS limits rows to active plans.
+          SUPABASE_PUBLISHABLE_KEY: sb_publishable_0w5RwhltKViQeOB2rFErQA_zTXs34UR
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            status=$(command curl -sS -o /tmp/supabase-keepalive.json -w '%{http_code}' -m 30 \
+              -H "apikey: ${SUPABASE_PUBLISHABLE_KEY}" \
+              "${SUPABASE_URL}/rest/v1/plans?select=code&limit=1" || true)
+            echo "attempt ${attempt}: HTTP ${status}"
+            if [ "${status}" = "200" ]; then
+              command cat /tmp/supabase-keepalive.json
+              exit 0
+            fi
+            sleep 20
+          done
+          command cat /tmp/supabase-keepalive.json || true
+          exit 1
