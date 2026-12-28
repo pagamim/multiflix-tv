@@ -20,6 +20,20 @@ data class ReleaseNote(
 object AppChangelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 10208,
+            versionName = "1.2.8",
+            items = listOf(
+                ChangelogItem(
+                    "Nova opção Pular abertura: marque o início e o fim da abertura nas opções do player e depois salte diretamente para o fim. O intervalo fica guardado no aparelho.",
+                    "New Skip intro option: mark the intro start and end in the player options, then jump straight to the end. The segment is saved on the device."
+                ),
+                ChangelogItem(
+                    "Funciona nos canais do player integrado e no player nativo; quando a abertura está ativa, Pular abertura aparece primeiro nas opções.",
+                    "Works on source-player channels and the native player; while the intro is active, Skip intro appears first in the options."
+                )
+            )
+        ),
+        ReleaseNote(
             versionCode = 10207,
             versionName = "1.2.7",
             items = listOf(
