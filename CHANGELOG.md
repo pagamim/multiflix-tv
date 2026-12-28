@@ -3,6 +3,20 @@
 All notable changes to MultiFlix TV are listed here. The app shows the same notes in a
 small "Novidades" / "What's new" popup once after each update.
 
+## v1.2.8 — 2026-12-28
+
+### Added
+- Skip Intro (Phase 1, manual timestamps): while playing a movie or episode, open the
+  player options and use "Marcar intro: início" / "Marcar intro: fim" to save the opening
+  range. The segment is stored locally in Room (`intro_segments`, keyed by the movie or
+  season/episode) and survives app restarts. Inside the saved range, the embed player
+  shows "Pular abertura" first in the options row (with the footer hint) and a persistent
+  top-right "Pular abertura · Baixo + OK" pill, while the native player adds Skip intro
+  and Mark intro buttons to its controls. OK/activate skips to the segment end and
+  resumes playback, with a badge/hint confirmation. Entering the intro window shows the
+  controls automatically; normal seek, OSD and CC/audio controls outside the window are
+  unchanged. Manual timestamps only — IntroDB lookup is not included in this phase.
+
 ## v1.2.7 — 2026-12-28
 
 ### Added

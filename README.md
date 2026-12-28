@@ -16,6 +16,13 @@ play in the app's native player (Media3 ExoPlayer); channels that the source
 serves only as an external player page open that page's player inside the same
 app screen, with the rest of the page hidden and native overlay controls.
 
+## v1.2.8 — Skip Intro / Pular abertura (2026-12-28)
+
+- Skip Intro Phase 1 (manual timestamps): in the player options, mark the start and end of an opening ("Marcar intro: início" / "Marcar intro: fim"); the range is stored locally in Room per movie or season/episode and survives app restarts.
+- Inside the saved range, the source-player options row lists "Pular abertura" first (with the footer hint) and a top-right "Pular abertura · Baixo + OK" pill stays visible; the native player shows Skip intro and Mark intro buttons in its controls. Activating skip seeks to the segment end, resumes playback and shows a confirmation badge/hint. Entering the window auto-shows the controls; normal playback, seek and CC/audio behavior outside the window is unchanged.
+- Manual timestamps only in this phase; IntroDB external lookup is not included.
+- Release APK: `docs/multiflix-tv.apk` (versionCode 10208, versionName 1.2.8, signed with the MultiFlix release key, SHA-256 `<pending>`); GitHub release: https://github.com/pagamim/multiflix-tv/releases/tag/v1.2.8
+
 ## v1.2.7 — Auto source domain, selectable seek timeline, CC list scroll, fixed APK name (2026-12-28)
 
 - Auto source domain: when the source redirects to a new HTTPS address that confirms the source identity (title/site name marker), the app adopts the new base URL silently and saves it in the active profile (old URL kept as alternate). Details, catalogue and playback continue with no message on screen. Existing installs with the old `https://www.pobreflix.here/` default move to `https://www.pobreflix.mba/` at startup; the health check follows cross-host redirects and verifies identity on the final page.

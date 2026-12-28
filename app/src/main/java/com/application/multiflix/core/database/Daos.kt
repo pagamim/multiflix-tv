@@ -50,3 +50,15 @@ interface CatalogCacheDao {
     @Query("DELETE FROM catalog_cache WHERE cachedAt < :cutoff")
     suspend fun deleteOlderThan(cutoff: Long)
 }
+
+@Dao
+interface IntroSegmentDao {
+    @Query("SELECT * FROM intro_segments WHERE contentKey = :contentKey LIMIT 1")
+    suspend fun get(contentKey: String): IntroSegmentEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: IntroSegmentEntity)
+
+    @Query("DELETE FROM intro_segments WHERE contentKey = :contentKey")
+    suspend fun delete(contentKey: String)
+}
