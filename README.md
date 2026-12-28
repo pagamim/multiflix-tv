@@ -16,6 +16,14 @@ play in the app's native player (Media3 ExoPlayer); channels that the source
 serves only as an external player page open that page's player inside the same
 app screen, with the rest of the page hidden and native overlay controls.
 
+## v1.2.9 — Horizontal focus wrap and mandatory hourly update popup (2026-12-28)
+
+- Circular horizontal focus wrap on every menu and row: Left on the first item jumps to the last item and Right on the last item jumps to the first item (top bar, settings, home hero, catalog filters, details seasons, search, live TV, dialogs and player controls).
+- Hourly update check. When a newer GitHub release exists, a mandatory popup shows the version and changelog (local bilingual note when present, release notes as fallback). It cannot be closed and stays through download, permission and install errors; while a player screen is open it waits until playback finishes.
+- Release workflow now puts the matching `CHANGELOG.md` section into the GitHub release body so the mandatory popup can show the release notes.
+- Removed the manual Skip Intro marking and skip controls from production (per the v1.2.8 next-release decision).
+- Release APK: `docs/multiflix-tv.apk` (versionCode 10209, versionName 1.2.9, signed with the MultiFlix release key, SHA-256 `b5409ab2287cd711ad47667f77f4b2cfb9df945156bca5c5ab814c50e012c343`); GitHub release: https://github.com/pagamim/multiflix-tv/releases/tag/v1.2.9
+
 ## v1.2.8 — Skip Intro / Pular abertura (2026-12-28)
 
 - Skip Intro Phase 1 (manual timestamps): in the player options, mark the start and end of an opening ("Marcar intro: início" / "Marcar intro: fim"); the range is stored locally in Room per movie or season/episode and survives app restarts.
