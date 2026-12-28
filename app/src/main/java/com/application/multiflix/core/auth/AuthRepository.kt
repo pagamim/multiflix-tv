@@ -116,11 +116,12 @@ class AuthRepository(
                     val now = System.currentTimeMillis()
                     val trialRemaining = cached.trialExpiresAtMs?.let { ((it - now) / 1000L).coerceAtLeast(0L) } ?: 0L
                     val subActive = cached.subscriptionActive && (cached.subscriptionExpiresAtMs ?: 0L) > now
+                    val adminActive = cached.isAdmin && sessionNow != null
                     _state.value = AuthState.Ready(
                         loggedIn = sessionNow != null,
                         email = sessionNow?.email,
                         entitlement = EntitlementSnapshot(
-                            hasAccess = subActive || trialRemaining > 0L,
+                            hasAccess = adminActive || subActive || trialRemaining > 0L,
                             subscriptionActive = subActive,
                             planCode = if (subActive) cached.planCode else null,
                             subscriptionExpiresAtMs = cached.subscriptionExpiresAtMs,
@@ -128,6 +129,7 @@ class AuthRepository(
                             remainingTrialSeconds = trialRemaining,
                             loggedIn = sessionNow != null,
                             email = sessionNow?.email,
+                            isAdmin = adminActive,
                             fromCache = true
                         ),
                         notice = l("sem ligação — a usar o último estado guardado", "offline — using the last saved state")
@@ -145,7 +147,7 @@ class AuthRepository(
         val trialRemaining = dto.trial?.remainingSeconds ?: 0L
         val loggedIn = sessionNow != null || dto.authenticated
         return EntitlementSnapshot(
-            hasAccess = dto.subscriptionActive || trialRemaining > 0L,
+            hasAccess = dto.isAdmin || dto.subscriptionActive || trialRemaining > 0L,
             subscriptionActive = dto.subscriptionActive,
             planCode = dto.planCode,
             subscriptionExpiresAtMs = subMs,
@@ -153,6 +155,7 @@ class AuthRepository(
             remainingTrialSeconds = trialRemaining,
             loggedIn = loggedIn,
             email = sessionNow?.email,
+            isAdmin = dto.isAdmin,
             fromCache = fromCache
         )
     }

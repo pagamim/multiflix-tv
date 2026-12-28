@@ -27,6 +27,7 @@ class AuthStorage(private val context: Context) {
         val CACHED_PLAN = stringPreferencesKey("cached_plan")
         val CACHED_AT = longPreferencesKey("cached_at")
         val CACHED_TRIAL_KNOWN = booleanPreferencesKey("cached_trial_known")
+        val CACHED_IS_ADMIN = booleanPreferencesKey("cached_is_admin")
     }
 
     suspend fun loadSession(): AuthSession? {
@@ -68,7 +69,8 @@ class AuthStorage(private val context: Context) {
         val subscriptionExpiresAtMs: Long?,
         val planCode: String?,
         val fetchedAtMs: Long,
-        val trialKnown: Boolean
+        val trialKnown: Boolean,
+        val isAdmin: Boolean = false
     )
 
     suspend fun saveEntitlement(dto: EntitlementDto, nowMs: Long) {
@@ -80,6 +82,7 @@ class AuthStorage(private val context: Context) {
             prefs[Keys.CACHED_SUB_ACTIVE] = dto.subscriptionActive
             if (subMs != null) prefs[Keys.CACHED_SUB_EXPIRES] = subMs else prefs.remove(Keys.CACHED_SUB_EXPIRES)
             if (dto.planCode != null) prefs[Keys.CACHED_PLAN] = dto.planCode else prefs.remove(Keys.CACHED_PLAN)
+            prefs[Keys.CACHED_IS_ADMIN] = dto.isAdmin
             prefs[Keys.CACHED_AT] = nowMs
         }
     }
@@ -95,7 +98,8 @@ class AuthStorage(private val context: Context) {
             subscriptionExpiresAtMs = prefs[Keys.CACHED_SUB_EXPIRES],
             planCode = prefs[Keys.CACHED_PLAN],
             fetchedAtMs = fetched,
-            trialKnown = trialKnown
+            trialKnown = trialKnown,
+            isAdmin = prefs[Keys.CACHED_IS_ADMIN] ?: false
         )
     }
 

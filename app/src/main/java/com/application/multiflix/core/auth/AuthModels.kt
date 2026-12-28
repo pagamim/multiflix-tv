@@ -47,6 +47,7 @@ data class EntitlementDto(
     @SerialName("plan_code") val planCode: String? = null,
     @SerialName("subscription_expires_at") val subscriptionExpiresAt: String? = null,
     val trial: TrialInfoDto? = null,
+    @SerialName("is_admin") val isAdmin: Boolean = false,
     @SerialName("server_time") val serverTime: String? = null
 )
 
@@ -71,9 +72,10 @@ data class EntitlementSnapshot(
     val remainingTrialSeconds: Long,
     val loggedIn: Boolean,
     val email: String?,
+    val isAdmin: Boolean = false,
     val fromCache: Boolean = false
 ) {
-    val isTrialOnly: Boolean get() = hasAccess && !subscriptionActive
+    val isTrialOnly: Boolean get() = hasAccess && !subscriptionActive && !isAdmin
 }
 
 /** Server-free helpers for Supabase ISO timestamps ("2026-12-28T16:39:59.717705+00:00" or Z). */

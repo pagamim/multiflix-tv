@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.application.multiflix.BuildConfig
 import com.application.multiflix.core.auth.AuthActionResult
 import com.application.multiflix.core.auth.AuthRepository
 import com.application.multiflix.core.auth.AuthState
@@ -136,6 +137,7 @@ private fun accountLabel(state: AuthState.Ready): String {
     val e = state.entitlement
     val email = state.email
     return when {
+        e.isAdmin -> "Admin" + (email?.let { " · $it" } ?: "")
         email != null && e.subscriptionActive -> email
         email != null -> "${AuthTime.formatRemaining(e.remainingTrialSeconds)} · $email"
         e.subscriptionActive -> l("Premium", "Premium")
@@ -351,6 +353,14 @@ private fun AccountScreen(onBack: () -> Unit, onOpen: (AuthRoute) -> Unit, onDon
 private fun StatusLines(e: EntitlementSnapshot?) {
     e ?: return
     val fmt = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
+    if (e.isAdmin) {
+        AppText(
+            text = l("Administrador (dev) — acesso total", "Administrator (dev) — full access"),
+            size = 13.sp,
+            color = MultiFlixColors.Success,
+            weight = FontWeight.Bold
+        )
+    }
     AppText(
         text = if (e.subscriptionActive) {
             l("Subscrição ativa", "Active subscription") + (e.planCode?.let { " · $it" } ?: "") +
@@ -416,6 +426,37 @@ private fun LoginScreen(onBack: () -> Unit, onOpen: (AuthRoute) -> Unit, onDone:
         AppButton(text = l("Esqueci a senha", "Forgot password"), onClick = { onOpen(AuthRoute.Forgot) }, style = ButtonStyle.SECONDARY, enabled = !busy)
         AppButton(text = l("Criar conta", "Create account"), onClick = { onOpen(AuthRoute.Register) }, style = ButtonStyle.GHOST, enabled = !busy)
         AppButton(text = l("Voltar", "Back"), onClick = onBack, style = ButtonStyle.GHOST, enabled = !busy)
+    }
+    if (BuildConfig.DEV_BUILD) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            AppButton(
+                text = l("Entrar como Admin (dev)", "Sign in as Admin (dev)"),
+                onClick = {
+                    if (!busy) {
+                        busy = true
+                        error = null
+                        scope.launch {
+                            when (val res = repo.signIn(BuildConfig.DEV_ADMIN_EMAIL, BuildConfig.DEV_ADMIN_PASSWORD)) {
+                                AuthActionResult.Ok -> { busy = false; onDone() }
+                                is AuthActionResult.Err -> { busy = false; error = res.message }
+                                else -> { busy = false }
+                            }
+                        }
+                    }
+                },
+                style = ButtonStyle.SECONDARY,
+                enabled = !busy
+            )
+            AppText(
+                text = "${BuildConfig.DEV_ADMIN_EMAIL} / ${BuildConfig.DEV_ADMIN_PASSWORD}",
+                size = 11.sp,
+                color = MultiFlixColors.TextMuted,
+                maxLines = 1
+            )
+        }
     }
     FocusOnEnter(firstFocus, delayMs = 150)
 }

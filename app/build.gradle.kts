@@ -43,6 +43,9 @@ android {
         buildConfigField("boolean", "DEV_BUILD", "true")
         buildConfigField("String", "SUPABASE_URL", "\"https://mkcyzocumhybzliaepby.supabase.co\"")
         buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"sb_publishable_0w5RwhltKViQeOB2rFErQA_zTXs34UR\"")
+        // Dev-only admin shortcut (server-side app_admins role is the real gate).
+        buildConfigField("String", "DEV_ADMIN_EMAIL", "\"multiflixadmin@multiflix.com\"")
+        buildConfigField("String", "DEV_ADMIN_PASSWORD", "\"flixadmin\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

@@ -47,5 +47,18 @@ class AuthModelsTest {
         val subscriber = trialActive.copy(subscriptionActive = true, planCode = "dev_monthly")
         assertTrue(subscriber.hasAccess)
         assertFalse(subscriber.isTrialOnly)
+        val admin = EntitlementSnapshot(
+            hasAccess = true,
+            subscriptionActive = false,
+            planCode = null,
+            subscriptionExpiresAtMs = null,
+            trialExpiresAtMs = null,
+            remainingTrialSeconds = 0,
+            loggedIn = true,
+            email = "multiflixadmin@multiflix.com",
+            isAdmin = true
+        )
+        assertTrue(admin.hasAccess)
+        assertFalse(admin.isTrialOnly)
     }
 }
