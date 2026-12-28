@@ -621,7 +621,7 @@ private fun MandatoryUpdateDialog(
 ) {
     val installFocus = remember { FocusRequester() }
     val notes = remember(release) {
-        release.notes.ifEmpty { AppChangelog.noteFor(release.versionCode)?.items.orEmpty() }
+        AppChangelog.noteFor(release.versionCode)?.items?.takeIf { it.isNotEmpty() } ?: release.notes
     }
     AppDialog(
         title = l("Atualização obrigatória", "Required update"),
