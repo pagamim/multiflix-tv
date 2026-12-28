@@ -2216,6 +2216,26 @@ fun InAppPlayerScreen(
                     }
                 }
             }
+            // Source-player (embed) hint pill: only reachable in this branch because
+            // embedRunning is false while the native ExoPlayer branch below is active.
+            if (introActive && embedRunning && embedKeyboardMode && !embedExtrasOpen && !seekActive) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 22.dp, end = 24.dp)
+                        .clip(PillCorner)
+                        .background(Color(0xD905070C))
+                        .border(1.dp, MultiFlixColors.Accent, PillCorner)
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    AppText(
+                        text = l("Pular abertura · Baixo + OK", "Skip intro · Down + OK"),
+                        size = 12.sp,
+                        weight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
+            }
         } else {
             AndroidView(
                 factory = { ctx ->
@@ -2273,25 +2293,6 @@ fun InAppPlayerScreen(
                         CircularProgressIndicator(color = MultiFlixColors.Accent, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
                         AppText(text = l("Carregando o canal…", "Loading the channel…"), size = 12.sp, weight = FontWeight.SemiBold, color = Color.White)
                     }
-                }
-            }
-
-            if (introActive && embedRunning && embedKeyboardMode && !embedExtrasOpen && !seekActive) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 22.dp, end = 24.dp)
-                        .clip(PillCorner)
-                        .background(Color(0xD905070C))
-                        .border(1.dp, MultiFlixColors.Accent, PillCorner)
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                ) {
-                    AppText(
-                        text = l("Pular abertura · Baixo + OK", "Skip intro · Down + OK"),
-                        size = 12.sp,
-                        weight = FontWeight.Bold,
-                        color = Color.White
-                    )
                 }
             }
 
