@@ -15,6 +15,7 @@ import com.application.multiflix.domain.model.SourceHealth
 import com.application.multiflix.domain.model.defaultSourceBundle
 import com.application.multiflix.domain.repository.SourceRepository
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -35,6 +36,20 @@ class DefaultSourceRepository(
     private val json = JsonCodec.json
     private val pretty = JsonCodec.pretty
     private val mutex = Mutex()
+
+    init {
+        // Existing installs may still store an old default domain. Move silently to the
+        // current default address at startup, before the first content request.
+        scope.launch {
+            runCatching {
+                val current = currentBundle()
+                val active = current.sources.firstOrNull { it.id == current.activeSource } ?: return@runCatching
+                if (active.baseUrl in SourceConfig.LEGACY_BASE_URLS && active.baseUrl != SourceConfig.DEFAULT_BASE_URL) {
+                    autoMigrateBaseUrl(active.id, SourceConfig.DEFAULT_BASE_URL)
+                }
+            }
+        }
+    }
 
     override val bundle: StateFlow<SourceBundle> = prefs.sourceBundle
         .stateIn(scope, SharingStarted.Eagerly, defaultSourceBundle())
@@ -309,6 +324,33 @@ class DefaultSourceRepository(
                     existing + (url to SourceHealth(url, true, HealthStatus.AVAILABLE, l("Fonte disponível.", "Source available."), finalUrl = url, checkedAt = now))
                 )
             }
+        }
+    }
+
+    override suspend fun autoMigrateBaseUrl(profileId: String, newBaseUrl: String) {
+        val normalized = try {
+            SourceConfigValidator.normalizeBaseUrl(newBaseUrl)
+        } catch (_: ConfigValidationException) {
+            return
+        }
+        mutex.withLock {
+            val current = currentBundle()
+            val profile = current.sources.firstOrNull { it.id == profileId } ?: return@withLock
+            if (profile.baseUrl == normalized) return@withLock
+            val alternates = (listOf(profile.baseUrl) + profile.alternateBaseUrls)
+                .filterNot { it == normalized }
+                .distinct()
+                .take(SourceConfigValidator.MAX_ALTERNATES)
+            val updated = current.copy(
+                sources = current.sources.map {
+                    if (it.id == profileId) it.copy(
+                        baseUrl = normalized,
+                        alternateBaseUrls = alternates,
+                        lastKnownStatus = "OK"
+                    ) else it
+                }
+            )
+            runCatching { persistLocked(updated, savePrevious = false) }
         }
     }
 

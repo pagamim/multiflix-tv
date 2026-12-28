@@ -30,4 +30,10 @@ interface SourceRepository {
     suspend fun refreshRemoteConfig(): SourceBundle
     suspend fun recordConnectionSuccess(profileId: String, url: String)
     suspend fun recordConnectionFailure(profileId: String, url: String, message: String)
+
+    /**
+     * Silent domain move: makes [newBaseUrl] the primary URL of the profile and keeps the
+     * old address as an alternate. No user-visible message; the stored configuration changes.
+     */
+    suspend fun autoMigrateBaseUrl(profileId: String, newBaseUrl: String)
 }

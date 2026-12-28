@@ -522,6 +522,31 @@ class SourceStreamSession(
         scope.launch { runCatching { target.postMessage(payload) } }
     }
 
+    /** Pauses or resumes the provider's main video (used while the seek overlay previews). */
+    fun setEmbedPaused(paused: Boolean) {
+        val target = mediaProxy ?: return
+        val payload = buildJsonObject {
+            put("cmd", "setpaused")
+            put("paused", paused)
+        }.toString()
+        scope.launch { runCatching { target.postMessage(payload) } }
+    }
+
+    /**
+     * Seeks the provider's main video to an absolute position (seconds) and either resumes
+     * playback or keeps it paused (the state remembered when the seek overlay opened).
+     */
+    fun seekEmbedTo(positionSeconds: Double, resume: Boolean) {
+        val target = mediaProxy ?: return
+        val safe = if (positionSeconds.isFinite()) positionSeconds.coerceAtLeast(0.0) else 0.0
+        val payload = buildJsonObject {
+            put("cmd", "seekto")
+            put("time", safe)
+            put("play", resume)
+        }.toString()
+        scope.launch { runCatching { target.postMessage(payload) } }
+    }
+
     /** Toggles play/pause of the provider's main video. */
     fun toggleEmbed() {
         val target = mediaProxy ?: return
@@ -1348,6 +1373,33 @@ class SourceStreamSession(
                   if (target > dur - 0.5) target = dur - 0.5;
                   try { v.currentTime = target; } catch (e) {}
                   postStatus(v, true);
+                } else if (cmd.cmd === 'setpaused' && v) {
+                  try {
+                    if (cmd.paused) {
+                      v.pause();
+                    } else {
+                      var pp = v.play();
+                      if (pp && typeof pp.catch === 'function') pp.catch(function () {});
+                    }
+                  } catch (e) {}
+                  setTimeout(function () { postStatus(v, true); }, 150);
+                } else if (cmd.cmd === 'seekto' && v) {
+                  var seekTarget = Number(cmd.time);
+                  var seekDur = mainDuration(v);
+                  if (!isFinite(seekTarget) || seekDur < 0) return;
+                  if (seekTarget < 0) seekTarget = 0;
+                  if (seekTarget > seekDur - 0.5) seekTarget = seekDur - 0.5;
+                  try { v.currentTime = seekTarget; } catch (e) {}
+                  try {
+                    if (cmd.play) {
+                      var p2 = v.play();
+                      if (p2 && typeof p2.catch === 'function') p2.catch(function () {});
+                    } else {
+                      v.pause();
+                    }
+                  } catch (e) {}
+                  postStatus(v, true);
+                  setTimeout(function () { postStatus(v, true); }, 400);
                 } else if (cmd.cmd === 'toggle' && v) {
                   try {
                     if (v.paused) {

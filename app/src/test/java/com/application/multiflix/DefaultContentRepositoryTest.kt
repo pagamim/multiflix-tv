@@ -102,6 +102,10 @@ class DefaultContentRepositoryTest {
             successes++
         }
 
+        override suspend fun autoMigrateBaseUrl(profileId: String, newBaseUrl: String) {
+            if (profile.id == profileId) profile = profile.copy(baseUrl = newBaseUrl)
+        }
+
         override suspend fun recordConnectionFailure(profileId: String, url: String, message: String) {
             failures++
             lastFailureMessage = message

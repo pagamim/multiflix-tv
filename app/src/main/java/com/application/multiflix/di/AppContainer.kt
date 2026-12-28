@@ -27,6 +27,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import okhttp3.Cache
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
@@ -136,10 +137,18 @@ class AppContainer(context: Context) {
             .readTimeout(timeout + 5, TimeUnit.SECONDS)
             .callTimeout(timeout + 10, TimeUnit.SECONDS)
             .build()
+        val profileId = profile.id
         return MultiFlixSource(
             baseUrlString = profile.baseUrl,
             client = client,
-            healthChecker = healthChecker
+            healthChecker = healthChecker,
+            identityMarkers = profile.identityMarkers,
+            onBaseUrlMigrated = { newUrl ->
+                // Save the new source address silently; the app keeps working with no notice.
+                applicationScope.launch {
+                    runCatching { sourceRepository.autoMigrateBaseUrl(profileId, newUrl) }
+                }
+            }
         )
     }
 

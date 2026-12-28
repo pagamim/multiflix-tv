@@ -118,14 +118,48 @@ class SourceHealthCheckerTest {
     }
 
     @Test
-    fun redirectToAnotherDomainIsNeverFollowed() = runBlocking {
-        server.enqueue(MockResponse().setResponseCode(302).addHeader("Location", "https://outro-dominio.example/"))
-        val result = checker().check(baseUrl(), timeoutSeconds = 5)
+    fun redirectToAnotherDomainIsFollowedAndVerified() = runBlocking {
+        val other = MockWebServer()
+        other.start()
+        try {
+            other.enqueue(html())
+            val target = other.url("/").toString().replace("localhost", "novo.example")
+            server.enqueue(MockResponse().setResponseCode(302).addHeader("Location", target))
+            val result = checkerWithDns().check(baseUrl(), timeoutSeconds = 5)
 
-        assertFalse(result.ok)
-        assertEquals(HealthStatus.UNEXPECTED_REDIRECT, result.status)
-        assertTrue(result.message.contains("outro-dominio.example"))
-        assertEquals(1, server.requestCount)
+            assertTrue(result.ok)
+            assertEquals(HealthStatus.AVAILABLE, result.status)
+            assertTrue(result.finalUrl.orEmpty().contains("novo.example"))
+            assertEquals(2, server.requestCount + other.requestCount)
+        } finally {
+            other.shutdown()
+        }
+    }
+
+    @Test
+    fun redirectToAnotherDomainWithoutSourceIdentityIsUnexpectedContent() = runBlocking {
+        val other = MockWebServer()
+        other.start()
+        try {
+            other.enqueue(html(title = "Outro Site Qualquer"))
+            val target = other.url("/").toString().replace("localhost", "novo.example")
+            server.enqueue(MockResponse().setResponseCode(302).addHeader("Location", target))
+            val result = checkerWithDns().check(baseUrl(), timeoutSeconds = 5)
+
+            assertFalse(result.ok)
+            assertEquals(HealthStatus.UNEXPECTED_CONTENT, result.status)
+            assertEquals(2, server.requestCount + other.requestCount)
+        } finally {
+            other.shutdown()
+        }
+    }
+
+    private fun checkerWithDns(): SourceHealthChecker {
+        val dns = object : Dns {
+            override fun lookup(hostname: String) = listOf(java.net.InetAddress.getByName("127.0.0.1"))
+        }
+        val redirectClient = OkHttpClient.Builder().dns(dns).build()
+        return SourceHealthChecker(redirectClient, allowHttpForTesting = true)
     }
 
     @Test

@@ -20,6 +20,28 @@ data class ReleaseNote(
 object AppChangelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 10207,
+            versionName = "1.2.7",
+            items = listOf(
+                ChangelogItem(
+                    "A fonte muda de endereço automaticamente quando o domínio antigo redireciona para um novo. A nova URL fica guardada sem mensagens no ecrã.",
+                    "The source address now switches automatically when the old domain redirects to a new one. The new URL is saved with no message on screen."
+                ),
+                ChangelogItem(
+                    "Barra de tempo no player: Cima abre a barra, cada toque anda 5 segundos e segurar acelera. OK confirma, Voltar cancela e Cima de novo vai ao início ou ao fim.",
+                    "Player timeline: Up opens the timeline, each tap moves 5 seconds and holding accelerates. OK confirms, Back cancels and Up again goes to the beginning or the end."
+                ),
+                ChangelogItem(
+                    "A lista de legendas e áudio agora acompanha o item selecionado.",
+                    "The subtitle and audio list now follows the selected item."
+                ),
+                ChangelogItem(
+                    "O APK de cada versão usa agora o nome fixo multiflix-tv.apk.",
+                    "Each release APK now uses the fixed name multiflix-tv.apk."
+                )
+            )
+        ),
+        ReleaseNote(
             versionCode = 10206,
             versionName = "1.2.6",
             items = listOf(

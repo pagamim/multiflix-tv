@@ -2,8 +2,12 @@
 
 Native Android TV / Google TV client written in Kotlin with Jetpack Compose for TV.
 MultiFlix is the app brand. The default and only preset content source is the
-public site at `https://www.pobreflix.here/` (upstream source domain, required).
-The source is configurable, so a domain change does not need a new APK.
+public site at `https://www.pobreflix.mba/` (upstream source domain, required).
+The source is configurable. If the site moves to a new address, the app follows the
+redirect, confirms the source identity, adopts the new HTTPS address silently and
+saves it in the active profile (the old address stays as an alternate). Existing
+installs that still store the old `https://www.pobreflix.here/` default move to the
+current default at startup with no message on screen.
 
 The app is an unofficial personal client. It reads the public catalogue pages
 and the public page of the source's player. "Assistir" opens a full-screen
@@ -11,6 +15,14 @@ picker for idioma, canal and legenda inside the app. Direct channels (HLS/MP4)
 play in the app's native player (Media3 ExoPlayer); channels that the source
 serves only as an external player page open that page's player inside the same
 app screen, with the rest of the page hidden and native overlay controls.
+
+## v1.2.7 — Auto source domain, selectable seek timeline, CC list scroll, fixed APK name (2026-12-28)
+
+- Auto source domain: when the source redirects to a new HTTPS address that confirms the source identity (title/site name marker), the app adopts the new base URL silently and saves it in the active profile (old URL kept as alternate). Details, catalogue and playback continue with no message on screen. Existing installs with the old `https://www.pobreflix.here/` default move to `https://www.pobreflix.mba/` at startup; the health check follows cross-host redirects and verifies identity on the final page.
+- Selectable seek timeline: while the timeline is selected, Left/Right preview 5 s per tap; holding accelerates in timed stages (about 20 s/s to 30 min/s); Up opens quick navigation (Início / Fim) and OK selects the endpoint; OK confirms, Back cancels (play state restored), idle preview auto-confirms after 6 s (never during quick navigation). The overlay shows selected time, current time, total, remaining, a distinct selected knob, an actual-position marker, direction and speed chevrons. It never starts another episode at the end. Down (CC/audio), OK play/pause and ±10 s clicks stay available when the timeline is not selected. Works on the native player (Up shows controls, Up moves focus to the timeline, OK or Left/Right opens it) and source-player channels (Up shows the OSD, Up again selects the timeline).
+- CC/audio picker list: now a lazy list that scrolls to the selected row, so the active language/option stays on screen even on long lists. Back closes the list again.
+- Fixed APK asset name: the release workflow uploads `multiflix-tv.apk` on every release, so `https://github.com/pagamim/multiflix-tv/releases/latest/download/multiflix-tv.apk` stays permanent; the in-app updater derives the version from the release tag for that asset and still accepts older `multiflix-tv-<versionCode>.apk` assets.
+- Release APK: `docs/multiflix-tv.apk` (versionCode 10207, versionName 1.2.7, signed with the MultiFlix release key, SHA-256 `<pending>`); GitHub release: https://github.com/pagamim/multiflix-tv/releases/tag/v1.2.7
 
 ## v1.2.6 — Recently-watched tile fix and stuck-channel watchdog (2026-12-27)
 

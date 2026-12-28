@@ -207,12 +207,12 @@ class DefaultSourceRepositoryTest {
         try {
             val insecure = configError { env.repo.setPrimaryUrl("principal", "http://inseguro.example/") }
             assertTrue(insecure.message.orEmpty().contains("HTTPS"))
-            assertEquals("https://www.pobreflix.here/", env.repo.activeProfile()!!.baseUrl)
+            assertEquals("https://www.pobreflix.mba/", env.repo.activeProfile()!!.baseUrl)
 
             env.repo.setPrimaryUrl("principal", "https://novo.example/")
             val profile = env.repo.activeProfile()!!
             assertEquals("https://novo.example/", profile.baseUrl)
-            assertTrue(profile.alternateBaseUrls.contains("https://www.pobreflix.here/"))
+            assertTrue(profile.alternateBaseUrls.contains("https://www.pobreflix.mba/"))
             assertTrue(env.repo.hasPrevious.value)
         } finally {
             env.close()
@@ -229,7 +229,7 @@ class DefaultSourceRepositoryTest {
             val results = env.repo.testProfile("principal")
             assertEquals(2, results.size)
 
-            val primary = results.getValue("https://www.pobreflix.here/")
+            val primary = results.getValue("https://www.pobreflix.mba/")
             assertTrue(primary.ok)
             assertEquals(HealthStatus.AVAILABLE, primary.status)
             assertEquals(200, primary.httpCode)
@@ -246,7 +246,7 @@ class DefaultSourceRepositoryTest {
 
             env.healthCode = { 500 }
             val failing = env.repo.testProfile("principal")
-            assertFalse(failing.getValue("https://www.pobreflix.here/").ok)
+            assertFalse(failing.getValue("https://www.pobreflix.mba/").ok)
             assertTrue(env.repo.activeProfile()!!.lastKnownStatus.orEmpty().startsWith("SERVER_ERROR"))
         } finally {
             env.close()
@@ -263,7 +263,7 @@ class DefaultSourceRepositoryTest {
 
             env.repo.revertToPrevious()
             val reverted = env.repo.activeProfile()!!
-            assertEquals("https://www.pobreflix.here/", reverted.baseUrl)
+            assertEquals("https://www.pobreflix.mba/", reverted.baseUrl)
             assertTrue(reverted.alternateBaseUrls.isEmpty())
             assertTrue(env.repo.hasPrevious.value)
         } finally {
@@ -339,17 +339,37 @@ class DefaultSourceRepositoryTest {
     fun connectionFailureAndSuccessUpdateHealthState() = runBlocking {
         val env = Env()
         try {
-            env.repo.recordConnectionFailure("principal", "https://www.pobreflix.here/", "falha de teste")
-            val failed = env.repo.healthByUrl.value.getValue("https://www.pobreflix.here/")
+            env.repo.recordConnectionFailure("principal", "https://www.pobreflix.mba/", "falha de teste")
+            val failed = env.repo.healthByUrl.value.getValue("https://www.pobreflix.mba/")
             assertFalse(failed.ok)
             assertEquals("falha de teste", failed.message)
             assertTrue(env.repo.activeProfile()!!.lastKnownStatus.orEmpty().contains("ERRO"))
 
-            env.repo.recordConnectionSuccess("principal", "https://www.pobreflix.here/")
-            val ok = env.repo.healthByUrl.value.getValue("https://www.pobreflix.here/")
+            env.repo.recordConnectionSuccess("principal", "https://www.pobreflix.mba/")
+            val ok = env.repo.healthByUrl.value.getValue("https://www.pobreflix.mba/")
             assertTrue(ok.ok)
             assertEquals(HealthStatus.AVAILABLE, ok.status)
             assertEquals("OK", env.repo.activeProfile()!!.lastKnownStatus)
+        } finally {
+            env.close()
+        }
+    }
+
+    @Test
+    fun autoMigrationAdoptsNewBaseUrlAndKeepsOldAsAlternate() = runBlocking {
+        val env = Env()
+        try {
+            val oldBase = com.application.multiflix.domain.model.SourceConfig.DEFAULT_BASE_URL
+            env.repo.autoMigrateBaseUrl("principal", "https://novo-dominio.example/")
+            val profile = env.repo.activeProfile()!!
+            assertEquals("https://novo-dominio.example/", profile.baseUrl)
+            assertTrue(profile.alternateBaseUrls.contains(oldBase))
+            assertFalse(env.repo.hasPrevious.value)
+
+            // Invalid or unchanged URLs are ignored silently.
+            env.repo.autoMigrateBaseUrl("principal", "not a url")
+            env.repo.autoMigrateBaseUrl("missing-profile", "https://outro.example/")
+            assertEquals("https://novo-dominio.example/", env.repo.activeProfile()!!.baseUrl)
         } finally {
             env.close()
         }

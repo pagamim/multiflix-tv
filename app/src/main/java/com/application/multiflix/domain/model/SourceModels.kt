@@ -17,7 +17,11 @@ data class SourceConfig(
     val identityMarkers: List<String> = listOf("pobreflix")
 ) {
     companion object {
-        const val DEFAULT_BASE_URL = "https://www.pobreflix.here/"
+        /** Current address of the source. Changed silently when the source moves to a new domain. */
+        const val DEFAULT_BASE_URL = "https://www.pobreflix.mba/"
+
+        /** Old default addresses that are silently replaced by [DEFAULT_BASE_URL]. */
+        val LEGACY_BASE_URLS: Set<String> = setOf("https://www.pobreflix.here/")
     }
 }
 

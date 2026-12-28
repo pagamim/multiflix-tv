@@ -15,8 +15,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -66,7 +67,9 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -127,6 +130,17 @@ import com.application.multiflix.playback.TrackPickerOption
 import com.application.multiflix.playback.UpNextPlay
 import com.application.multiflix.playback.formatClock
 import com.application.multiflix.playback.nextSeekClick
+import com.application.multiflix.playback.SEEK_OVERLAY_STEP_SECONDS
+import com.application.multiflix.playback.clampSeekTargetMs
+import com.application.multiflix.playback.seekAccelerationStageIndex
+import com.application.multiflix.playback.seekAutoConfirmDue
+import com.application.multiflix.playback.seekQuickNavTargetMs
+import com.application.multiflix.playback.seekSpeedLevel
+import com.application.multiflix.playback.seekTargetAfterStep
+import com.application.multiflix.playback.seekTickStepSeconds
+import com.application.multiflix.playback.SEEK_AUTO_CONFIRM_MS
+import com.application.multiflix.playback.SEEK_HOLD_START_DELAY_MS
+import com.application.multiflix.playback.SEEK_TICK_MS
 import com.application.multiflix.playback.trackPickerOptions
 import com.application.multiflix.ui.LocalAppContainer
 import com.application.multiflix.ui.components.AppButton
@@ -139,6 +153,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlin.math.roundToLong
 
 private enum class PlayerOverlay { NONE, PICKER, SUBTITLES }
 
@@ -269,6 +284,21 @@ fun InAppPlayerScreen(
     var embedTrackPicker by remember { mutableStateOf<EmbedExtraAction?>(null) }
     var embedTrackPickerIndex by remember { mutableStateOf(0) }
     var nativeSeekLastAt by remember { mutableStateOf(0L) }
+    // Selectable seek timeline (premium seek overlay). When active it previews a selected
+    // position; OK confirms, Back cancels, an idle preview auto-confirms after 6 s.
+    var seekActive by remember { mutableStateOf(false) }
+    var seekTargetMs by remember { mutableStateOf(0L) }
+    var seekOriginalMs by remember { mutableStateOf(0L) }
+    var seekDurationMs by remember { mutableStateOf(0L) }
+    var seekWasPlaying by remember { mutableStateOf(false) }
+    var seekDir by remember { mutableStateOf(0) }
+    var seekTimelineTick by remember { mutableStateOf(0) }
+    var seekHoldStartMs by remember { mutableStateOf(0L) }
+    var seekStage by remember { mutableStateOf(0) }
+    var seekQuickNav by remember { mutableStateOf(false) }
+    var seekQuickNavIndex by remember { mutableStateOf(0) }
+    var seekInputTick by remember { mutableStateOf(0) }
+    var nativeTimelineFocused by remember { mutableStateOf(false) }
     var nextPlay by remember { mutableStateOf<UpNextPlay?>(null) }
     var resolvingNext by remember { mutableStateOf(false) }
     var countdown by remember { mutableStateOf<Int?>(null) }
@@ -367,8 +397,8 @@ fun InAppPlayerScreen(
         }
     }
 
-    LaunchedEffect(embedOsdVisible, embedOsdTick, embedRunning, embedExtrasOpen, seekHoldDir, embedTrackPicker) {
-        if (embedRunning && embedOsdVisible && !embedExtrasOpen && embedTrackPicker == null && seekHoldDir == 0) {
+    LaunchedEffect(embedOsdVisible, embedOsdTick, embedRunning, embedExtrasOpen, seekHoldDir, embedTrackPicker, seekActive) {
+        if (embedRunning && embedOsdVisible && !seekActive && !embedExtrasOpen && embedTrackPicker == null && seekHoldDir == 0) {
             delay(EMBED_OSD_HIDE_MS)
             embedOsdVisible = false
             embedSeekBadge = null
@@ -436,8 +466,8 @@ fun InAppPlayerScreen(
         }
     }
 
-    LaunchedEffect(controlsVisible, isPlaying, interactionTick, overlay, mediaError, ended, resolvingLabel) {
-        if (!controlsVisible || !isPlaying || overlay != PlayerOverlay.NONE || mediaError != null || ended || resolvingLabel != null) {
+    LaunchedEffect(controlsVisible, isPlaying, interactionTick, overlay, mediaError, ended, resolvingLabel, seekActive) {
+        if (!controlsVisible || !isPlaying || seekActive || overlay != PlayerOverlay.NONE || mediaError != null || ended || resolvingLabel != null) {
             return@LaunchedEffect
         }
         delay(CONTROLS_HIDE_MS)
@@ -613,6 +643,126 @@ fun InAppPlayerScreen(
         session.requestEmbedTracks()
     }
 
+    /** Leaves the selectable seek timeline without applying the preview. */
+    fun resetSeekState() {
+        seekActive = false
+        seekQuickNav = false
+        seekQuickNavIndex = 0
+        seekDir = 0
+        seekStage = 0
+        seekTimelineTick++
+        seekInputTick++
+    }
+
+    /**
+     * Selects the timeline: pauses playback, remembers the original position and play state,
+     * and opens the preview overlay at the current position.
+     */
+    fun enterSeekMode() {
+        if (seekActive) return
+        if (isEmbed) {
+            if (!embedRunning || embedState !is EmbedState.Ready) return
+            val status = embedStatus ?: return
+            val dur = (status.durationSeconds * 1000.0).toLong()
+            if (dur <= 0L) return
+            val pos = (status.positionSeconds * 1000.0).toLong().coerceIn(0L, dur)
+            seekDurationMs = dur
+            seekOriginalMs = pos
+            seekTargetMs = clampSeekTargetMs(pos, dur)
+            seekWasPlaying = !status.paused
+            seekActive = true
+            seekDir = 0
+            seekStage = 0
+            seekQuickNav = false
+            seekQuickNavIndex = 0
+            seekInputTick++
+            seekTimelineTick++
+            embedExtrasOpen = false
+            embedTrackPicker = null
+            embedTrackPickerIndex = 0
+            embedSeekClick = SeekClickState()
+            seekHoldDir = 0
+            embedSeekBadge = null
+            embedOsdVisible = false
+            embedBarVisible = true
+            embedBarTick++
+            if (seekWasPlaying) session.setEmbedPaused(true)
+        } else if (nativeActive) {
+            if (durationMs <= 0L) return
+            val pos = positionMs.coerceIn(0L, durationMs)
+            seekDurationMs = durationMs
+            seekOriginalMs = pos
+            seekTargetMs = clampSeekTargetMs(pos, durationMs)
+            seekWasPlaying = exoPlayer.playWhenReady || isPlaying
+            exoPlayer.playWhenReady = false
+            seekActive = true
+            seekDir = 0
+            seekStage = 0
+            seekQuickNav = false
+            seekQuickNavIndex = 0
+            seekInputTick++
+            seekTimelineTick++
+            interactionTick++
+        }
+    }
+
+    /** One precision step inside the timeline (5 s) that also restarts the hold acceleration. */
+    fun seekPreviewStep(direction: Int) {
+        if (!seekActive) return
+        val dir = if (direction < 0) -1 else 1
+        seekDir = dir
+        seekStage = 0
+        seekTargetMs = seekTargetAfterStep(seekTargetMs, dir, SEEK_OVERLAY_STEP_SECONDS * 1000L, seekDurationMs)
+        seekHoldStartMs = SystemClock.uptimeMillis()
+        seekTimelineTick++
+        seekInputTick++
+    }
+
+    fun seekStopHold() {
+        if (seekDir != 0) {
+            seekDir = 0
+            seekStage = 0
+            seekTimelineTick++
+            seekInputTick++
+        }
+    }
+
+    /** Applies the preview (OK / timeout) or cancels it (Back), restoring the play state. */
+    fun exitSeekMode(commit: Boolean) {
+        if (!seekActive) return
+        val target = seekTargetMs
+        val wasPlaying = seekWasPlaying
+        seekActive = false
+        seekQuickNav = false
+        seekQuickNavIndex = 0
+        seekDir = 0
+        seekStage = 0
+        seekTimelineTick++
+        seekInputTick++
+        if (isEmbed) {
+            if (commit) {
+                session.seekEmbedTo(target / 1000.0, resume = wasPlaying)
+            } else if (wasPlaying) {
+                session.setEmbedPaused(false)
+            }
+            embedOsdVisible = false
+            embedSeekBadge = null
+            embedBarVisible = true
+            embedBarTick++
+            embedSeekClick = SeekClickState()
+            seekHoldDir = 0
+            session.requestEmbedStatus()
+        } else {
+            if (commit) {
+                exoPlayer.seekTo(target.coerceAtLeast(0L))
+                positionMs = target
+            }
+            exoPlayer.playWhenReady = wasPlaying
+            controlsVisible = false
+            interactionTick++
+        }
+    }
+
     fun resetCursor() {
         if (viewport.width > 0 && viewport.height > 0) {
             cursorX = viewport.width * 0.5f
@@ -710,6 +860,37 @@ fun InAppPlayerScreen(
         embedSeekClick = SeekClickState()
         seekHoldDir = 0
         session.requestEmbedStatus()
+    }
+
+    // Selectable timeline hold: after a short pause the preview accelerates through time
+    // stages by how long the key is held (not by the number of key-repeat events).
+    // Release stops the movement at once; direction changes restart the precision step.
+    LaunchedEffect(seekTimelineTick, seekActive) {
+        if (!seekActive || seekTimelineTick == 0) return@LaunchedEffect
+        val dir = seekDir
+        if (dir == 0) return@LaunchedEffect
+        val start = seekHoldStartMs
+        delay(SEEK_HOLD_START_DELAY_MS)
+        while (seekActive && seekDir == dir) {
+            val held = SystemClock.uptimeMillis() - start
+            val stage = seekAccelerationStageIndex(held)
+            seekStage = stage
+            val step = seekTickStepSeconds(stage) * 1000L
+            seekTargetMs = seekTargetAfterStep(seekTargetMs, dir, step, seekDurationMs)
+            seekInputTick++
+            delay(SEEK_TICK_MS)
+        }
+    }
+
+    // Inactivity timeout: an ordinary timeline preview commits after 6 seconds without input.
+    // It never commits while the quick-navigation area is open or a key is held.
+    LaunchedEffect(seekActive, seekInputTick, seekQuickNav, seekDir) {
+        if (!seekActive || seekQuickNav || seekDir != 0) return@LaunchedEffect
+        val started = SystemClock.uptimeMillis()
+        delay(SEEK_AUTO_CONFIRM_MS)
+        if (seekAutoConfirmDue(SystemClock.uptimeMillis() - started, seekQuickNav, seekDir != 0)) {
+            exitSeekMode(commit = true)
+        }
     }
 
     // Keyboard seek hold: after SEEK_HOLD_INITIAL_DELAY_MS with LEFT/RIGHT still down, the
@@ -810,6 +991,7 @@ fun InAppPlayerScreen(
         stream: ResolvedStream,
         autoStart: Boolean = false
     ) {
+        resetSeekState()
         startingNext = null
         pendingAutoPlay = null
         countdown = null
@@ -859,6 +1041,7 @@ fun InAppPlayerScreen(
     }
 
     fun returnToPicker() {
+        resetSeekState()
         cancelEmbedTouch()
         session.stopEmbed()
         overlay = PlayerOverlay.NONE
@@ -885,6 +1068,7 @@ fun InAppPlayerScreen(
 
     fun replay() {
         val current = playback ?: return
+        resetSeekState()
         mediaError = null
         ended = false
         overlay = PlayerOverlay.NONE
@@ -958,6 +1142,7 @@ fun InAppPlayerScreen(
         } else {
             AutoPlayPrefs(null, 0, null, 0, subtitlesEnabled)
         }
+        resetSeekState()
         cancelEmbedTouch()
         exoPlayer.stop()
         countdown = null
@@ -1066,6 +1251,15 @@ fun InAppPlayerScreen(
     }
 
     BackHandler {
+        if (seekActive) {
+            if (seekQuickNav) {
+                seekQuickNav = false
+                seekInputTick++
+            } else {
+                exitSeekMode(commit = false)
+            }
+            return@BackHandler
+        }
         if (isEmbed && autoStartEmbed) autoStartEmbed = false
         if (ended && overlay == PlayerOverlay.NONE && !countdownCancelled && countdown != null) {
             cancelCountdown()
@@ -1116,6 +1310,83 @@ fun InAppPlayerScreen(
             .focusRequester(rootFocus)
             .focusable(enabled = focusOnRoot)
             .onPreviewKeyEvent { event ->
+                // Selectable seek timeline: while open it owns Left/Right (5 s per click, hold
+                // to accelerate), Up (quick navigation: beginning/end), OK (confirm) and
+                // Down (blocked); Back cancels through BackHandler.
+                if (seekActive) {
+                    if (event.type == KeyEventType.KeyUp) {
+                        return@onPreviewKeyEvent when (event.key) {
+                            Key.DirectionLeft, Key.DirectionRight -> {
+                                if (!seekQuickNav) seekStopHold()
+                                true
+                            }
+                            Key.DirectionCenter, Key.Enter, Key.NumPadEnter,
+                            Key.DirectionUp, Key.DirectionDown -> true
+                            else -> false
+                        }
+                    }
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    val repeat = event.nativeKeyEvent.repeatCount > 0
+                    if (seekQuickNav) {
+                        return@onPreviewKeyEvent when (event.key) {
+                            Key.DirectionLeft -> {
+                                if (!repeat) {
+                                    seekQuickNavIndex = 0
+                                    seekInputTick++
+                                }
+                                true
+                            }
+                            Key.DirectionRight -> {
+                                if (!repeat) {
+                                    seekQuickNavIndex = 1
+                                    seekInputTick++
+                                }
+                                true
+                            }
+                            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                                if (!repeat) {
+                                    seekTargetMs = seekQuickNavTargetMs(seekQuickNavIndex, seekDurationMs)
+                                    seekQuickNav = false
+                                    seekInputTick++
+                                }
+                                true
+                            }
+                            Key.DirectionUp, Key.DirectionDown -> {
+                                if (!repeat) {
+                                    seekQuickNav = false
+                                    seekInputTick++
+                                }
+                                true
+                            }
+                            else -> false
+                        }
+                    }
+                    return@onPreviewKeyEvent when (event.key) {
+                        Key.DirectionLeft -> {
+                            if (!repeat) seekPreviewStep(-1)
+                            true
+                        }
+                        Key.DirectionRight -> {
+                            if (!repeat) seekPreviewStep(1)
+                            true
+                        }
+                        Key.DirectionUp -> {
+                            if (!repeat) {
+                                seekStopHold()
+                                seekQuickNav = true
+                                seekQuickNavIndex = 0
+                                seekInputTick++
+                            }
+                            true
+                        }
+                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                            if (!repeat) exitSeekMode(commit = true)
+                            true
+                        }
+                        Key.DirectionDown -> true
+                        else -> false
+                    }
+                }
                 val embedKey = embedRunning
                 val nativeKey = playback != null && playback?.stream?.kind != StreamKind.EMBED &&
                     overlay == PlayerOverlay.NONE && !controlsVisible && mediaError == null && !ended
@@ -1123,6 +1394,8 @@ fun InAppPlayerScreen(
                 if (embedKey && autoStartEmbed) autoStartEmbed = false
                 val okKey = event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter
                 if (embedTrackPicker != null) {
+                    // Back must reach BackHandler so it closes the list (returns to the options).
+                    if (event.key == Key.Back) return@onPreviewKeyEvent false
                     if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent true
                     val repeat = event.nativeKeyEvent.repeatCount > 0
                     val options = trackPickerOptions(embedTrackPicker!!, embedTracks, l("Desligado", "Off"))
@@ -1243,10 +1516,15 @@ fun InAppPlayerScreen(
                         }
                         Key.DirectionUp -> {
                             if (!repeat) {
-                                embedOsdVisible = true
-                                embedOsdTick++
-                                embedBarVisible = true
-                                embedBarTick++
+                                if (embedOsdVisible && embedStatus != null) {
+                                    // Timeline selected: the full seek experience takes over.
+                                    enterSeekMode()
+                                } else {
+                                    embedOsdVisible = true
+                                    embedOsdTick++
+                                    embedBarVisible = true
+                                    embedBarTick++
+                                }
                             }
                             true
                         }
@@ -1523,7 +1801,7 @@ fun InAppPlayerScreen(
                             }
                         }
                     }
-                    if (embedKeyboardMode && embedRunning && embedOsdVisible) {
+                    if (embedKeyboardMode && embedRunning && embedOsdVisible && !seekActive) {
                         val status = embedStatus
                         val durMs = ((status?.durationSeconds ?: 0.0) * 1000).toLong()
                         val posMs = ((status?.positionSeconds ?: 0.0) * 1000).toLong()
@@ -1566,9 +1844,9 @@ fun InAppPlayerScreen(
                                 Spacer(modifier = Modifier.weight(1f))
                                 AppText(
                                     text = if (embedExtraActions(embedTracks).isEmpty()) {
-                                        l("Teclas · Segure OK: cursor", "Keys · Hold OK: cursor")
+                                        l("Cima: barra de tempo · Segure OK: cursor", "Up: timeline · Hold OK: cursor")
                                     } else {
-                                        l("Teclas · Baixo: opções · Segure OK: cursor", "Keys · Down: options · Hold OK: cursor")
+                                        l("Cima: barra de tempo · Baixo: opções · Segure OK: cursor", "Up: timeline · Down: options · Hold OK: cursor")
                                     },
                                     size = 11.sp,
                                     weight = FontWeight.Medium,
@@ -1651,6 +1929,21 @@ fun InAppPlayerScreen(
                             selectedIndex = embedTrackPickerIndex.coerceIn(0, (pickerOptions.size - 1).coerceAtLeast(0))
                         )
                     }
+                    if (seekActive) {
+                        val status = embedStatus
+                        val actualMs = if (status != null) (status.positionSeconds * 1000.0).toLong() else seekOriginalMs
+                        SeekPanel(
+                            selectedMs = seekTargetMs,
+                            actualMs = actualMs,
+                            durationMs = seekDurationMs,
+                            holding = seekDir != 0,
+                            stage = seekStage,
+                            quickNavOpen = seekQuickNav,
+                            quickNavIndex = seekQuickNavIndex,
+                            hint = seekPanelHint(seekQuickNav),
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                        )
+                    }
                     if (cursorReady && cursorVisible && embedRunning) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             val x = cursorX
@@ -1679,6 +1972,7 @@ fun InAppPlayerScreen(
                     }
                     val hasExtraActions = embedExtraActions(embedTracks).isNotEmpty()
                     val hintText = when {
+                        seekActive -> null
                         scrubMode -> l(
                             "Direcional: ajustar o tempo  ·  OK: fixar  ·  Voltar: cancelar",
                             "D-pad: adjust time  ·  OK: confirm  ·  Back: cancel"
@@ -1692,12 +1986,12 @@ fun InAppPlayerScreen(
                             "Left/Right: option  ·  OK: open list  ·  Down: close"
                         )
                         embedKeyboardMode && embedBarVisible && hasExtraActions -> l(
-                            "Esquerda/Direita: ±10 s (segure para 1 s)  ·  OK: pausar  ·  Baixo: opções  ·  Segure OK: cursor  ·  Voltar: canais",
-                            "Left/Right: ±10 s (hold for 1 s)  ·  OK: play/pause  ·  Down: options  ·  Hold OK: cursor  ·  Back: channels"
+                            "Esq/Dir: ±10 s (segure 1 s) · Cima: barra de tempo · Baixo: opções · Segure OK: cursor · Voltar: canais",
+                            "Left/Right: ±10 s (hold 1 s) · Up: timeline · Down: options · Hold OK: cursor · Back: channels"
                         )
                         embedKeyboardMode && embedBarVisible -> l(
-                            "Esquerda/Direita: ±10 s (segure para 1 s)  ·  OK: pausar  ·  Segure OK: cursor  ·  Voltar: canais",
-                            "Left/Right: ±10 s (hold for 1 s)  ·  OK: play/pause  ·  Hold OK: cursor  ·  Back: channels"
+                            "Esq/Dir: ±10 s (segure 1 s) · Cima: barra de tempo · Segure OK: cursor · Voltar: canais",
+                            "Left/Right: ±10 s (hold 1 s) · Up: timeline · Hold OK: cursor · Back: channels"
                         )
                         embedBarVisible -> l(
                             "Direcional: cursor  ·  OK: tocar  ·  Segure OK: arrastar  ·  Voltar: teclas (2x: canais)",
@@ -1939,8 +2233,8 @@ fun InAppPlayerScreen(
                     }
                 }
 
-                // Bottom bar
-                Column(
+                // Bottom bar (hidden while the selectable seek timeline is open)
+                if (!seekActive) Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
@@ -1952,6 +2246,38 @@ fun InAppPlayerScreen(
                 ) {
                     val fraction = if (durationMs > 0) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
                     Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { nativeTimelineFocused = it.isFocused }
+                            .focusable(enabled = durationMs > 0L)
+                            .onPreviewKeyEvent { event ->
+                                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                val repeat = event.nativeKeyEvent.repeatCount > 0
+                                when (event.key) {
+                                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                                        if (!repeat) enterSeekMode()
+                                        true
+                                    }
+                                    Key.DirectionLeft, Key.DirectionRight -> {
+                                        if (!repeat) {
+                                            enterSeekMode()
+                                            if (seekActive) {
+                                                seekPreviewStep(if (event.key == Key.DirectionLeft) -1 else 1)
+                                            }
+                                        }
+                                        true
+                                    }
+                                    else -> false
+                                }
+                            }
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (nativeTimelineFocused) Color(0x1FFFFFFF) else Color.Transparent)
+                            .border(
+                                width = if (nativeTimelineFocused) 1.5.dp else 0.dp,
+                                color = if (nativeTimelineFocused) MultiFlixColors.Accent else Color.Transparent,
+                                shape = RoundedCornerShape(8.dp)
+                            )
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -1975,6 +2301,18 @@ fun InAppPlayerScreen(
                             size = 11.sp,
                             weight = FontWeight.SemiBold,
                             color = Color(0xFFC7CEDB)
+                        )
+                    }
+                    if (nativeTimelineFocused) {
+                        AppText(
+                            text = l(
+                                "Barra de tempo selecionada · OK: procurar · Esquerda/Direita: ±5 s",
+                                "Timeline selected · OK: seek · Left/Right: ±5 s"
+                            ),
+                            size = 10.sp,
+                            weight = FontWeight.Medium,
+                            color = MultiFlixColors.AccentWarm,
+                            maxLines = 1
                         )
                     }
                     Row(
@@ -2019,6 +2357,20 @@ fun InAppPlayerScreen(
                         )
                     }
                 }
+            }
+
+            if (nativeActive && seekActive) {
+                SeekPanel(
+                    selectedMs = seekTargetMs,
+                    actualMs = positionMs.coerceIn(0L, seekDurationMs.coerceAtLeast(1L)),
+                    durationMs = seekDurationMs,
+                    holding = seekDir != 0,
+                    stage = seekStage,
+                    quickNavOpen = seekQuickNav,
+                    quickNavIndex = seekQuickNavIndex,
+                    hint = seekPanelHint(seekQuickNav),
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
             }
 
             if (overlay == PlayerOverlay.SUBTITLES) {
@@ -2845,18 +3197,244 @@ private fun PlayerCircleButton(
 }
 
 @Composable
+private fun SeekPanel(
+    selectedMs: Long,
+    actualMs: Long,
+    durationMs: Long,
+    holding: Boolean,
+    stage: Int,
+    quickNavOpen: Boolean,
+    quickNavIndex: Int,
+    hint: String,
+    modifier: Modifier = Modifier
+) {
+    val safeDuration = durationMs.coerceAtLeast(1L)
+    val selectedFraction = (selectedMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+    val actualFraction = (actualMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+    val deltaMs = selectedMs - actualMs
+    val deltaSeconds = (deltaMs / 1000.0).roundToLong()
+    val deltaRoundedMs = deltaSeconds * 1000L
+    val remainingMs = (durationMs - selectedMs).coerceAtLeast(0L)
+    val speedLevel = seekSpeedLevel(stage, holding)
+    val deltaLabel = when {
+        deltaSeconds > 0L -> "+${formatClock(deltaRoundedMs)}"
+        deltaSeconds < 0L -> "−${formatClock(-deltaRoundedMs)}"
+        else -> formatClock(0)
+    }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xB3000000), Color(0xF505070C))))
+            .padding(start = 40.dp, end = 40.dp, top = 70.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    AppText(
+                        text = l("PROCURAR", "SEEK"),
+                        size = 11.sp,
+                        weight = FontWeight.Black,
+                        color = MultiFlixColors.Accent
+                    )
+                    if (deltaSeconds != 0L) {
+                        Box(
+                            modifier = Modifier
+                                .clip(PillCorner)
+                                .background(Color(0x33FFFFFF))
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            AppText(
+                                text = deltaLabel,
+                                size = 11.sp,
+                                weight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    if (speedLevel > 0) {
+                        AppText(
+                            text = "›".repeat(speedLevel),
+                            size = 17.sp,
+                            weight = FontWeight.Black,
+                            color = MultiFlixColors.AccentWarm,
+                            maxLines = 1
+                        )
+                    }
+                }
+                AppText(
+                    text = formatClock(selectedMs),
+                    size = 34.sp,
+                    weight = FontWeight.Black,
+                    color = Color.White,
+                    maxLines = 1
+                )
+            }
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(1.dp)
+            ) {
+                AppText(
+                    text = "${l("Agora", "Now")} ${formatClock(actualMs)}",
+                    size = 12.sp,
+                    weight = FontWeight.Medium,
+                    color = MultiFlixColors.TextSecondary,
+                    maxLines = 1
+                )
+                AppText(
+                    text = "${l("Total", "Total")} ${formatClock(durationMs)}",
+                    size = 12.sp,
+                    weight = FontWeight.Medium,
+                    color = MultiFlixColors.TextSecondary,
+                    maxLines = 1
+                )
+                AppText(
+                    text = "${l("Restam", "Left")} ${formatClock(remainingMs)}",
+                    size = 13.sp,
+                    weight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1
+                )
+            }
+        }
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(34.dp)
+        ) {
+            val cy = size.height / 2f
+            val trackHeight = 8.dp.toPx()
+            val trackRadius = CornerRadius(trackHeight / 2f, trackHeight / 2f)
+            drawRoundRect(
+                color = Color(0x55FFFFFF),
+                topLeft = Offset(0f, cy - trackHeight / 2f),
+                size = Size(size.width, trackHeight),
+                cornerRadius = trackRadius
+            )
+            drawRoundRect(
+                color = MultiFlixColors.Accent,
+                topLeft = Offset(0f, cy - trackHeight / 2f),
+                size = Size(size.width * selectedFraction, trackHeight),
+                cornerRadius = trackRadius
+            )
+            val actualX = size.width * actualFraction
+            drawLine(
+                color = Color.White,
+                start = Offset(actualX, cy - 9.dp.toPx()),
+                end = Offset(actualX, cy + 9.dp.toPx()),
+                strokeWidth = 2.dp.toPx()
+            )
+            val selectedX = size.width * selectedFraction
+            drawCircle(color = Color.White, radius = 10.dp.toPx(), center = Offset(selectedX, cy))
+            drawCircle(color = MultiFlixColors.Accent, radius = 6.dp.toPx(), center = Offset(selectedX, cy))
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            AppText(text = "0:00", size = 11.sp, weight = FontWeight.Medium, color = MultiFlixColors.TextMuted)
+            if (deltaSeconds != 0L) {
+                AppText(
+                    text = if (deltaSeconds > 0L) "→ +${formatClock(deltaRoundedMs)}" else "← −${formatClock(-deltaRoundedMs)}",
+                    size = 11.sp,
+                    weight = FontWeight.SemiBold,
+                    color = Color(0xFFC7CEDB)
+                )
+            }
+            AppText(text = formatClock(durationMs), size = 11.sp, weight = FontWeight.Medium, color = MultiFlixColors.TextMuted)
+        }
+        if (quickNavOpen) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                AppText(
+                    text = l("Ir para:", "Go to:"),
+                    size = 12.sp,
+                    weight = FontWeight.SemiBold,
+                    color = Color(0xFFC7CEDB)
+                )
+                QuickNavChip(
+                    label = l("Início", "Beginning"),
+                    selected = quickNavIndex == 0,
+                    icon = Icons.Filled.Replay10
+                )
+                QuickNavChip(
+                    label = l("Fim", "End"),
+                    selected = quickNavIndex == 1,
+                    icon = Icons.Filled.Forward10
+                )
+            }
+        }
+        AppText(
+            text = hint,
+            size = 11.sp,
+            weight = FontWeight.Medium,
+            color = Color(0xFFC7CEDB),
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun QuickNavChip(label: String, selected: Boolean, icon: ImageVector) {
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        modifier = Modifier
+            .clip(shape)
+            .background(if (selected) MultiFlixColors.Accent else Color(0x66000000))
+            .border(1.dp, if (selected) Color.White else Color(0x44FFFFFF), shape)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(18.dp)
+        )
+        AppText(
+            text = label,
+            size = 13.sp,
+            weight = FontWeight.Bold,
+            color = Color.White,
+            maxLines = 1
+        )
+    }
+}
+
+private fun seekPanelHint(quickNavOpen: Boolean): String = if (quickNavOpen) {
+    l("Esquerda/Direita: escolher · OK: selecionar · Voltar: fechar", "Left/Right: choose · OK: select · Back: close")
+} else {
+    l(
+        "Esquerda/Direita: ±5 s (segure para acelerar) · OK: confirmar · Cima: início/fim · Voltar: cancelar",
+        "Left/Right: ±5 s (hold to accelerate) · OK: confirm · Up: start/end · Back: cancel"
+    )
+}
+
+@Composable
 private fun EmbedTrackPicker(
     action: EmbedExtraAction,
     options: List<TrackPickerOption>,
     selectedIndex: Int
 ) {
-    val scroll = rememberScrollState()
-    val density = LocalDensity.current
-    val rowStepPx = with(density) { 50.dp.toPx() }
+    val listState = rememberLazyListState()
     LaunchedEffect(selectedIndex, options.size) {
         if (options.isNotEmpty()) {
-            val target = (selectedIndex * rowStepPx).toInt().coerceIn(0, scroll.maxValue)
-            scroll.animateScrollTo(target)
+            listState.animateScrollToItem(selectedIndex.coerceIn(0, options.lastIndex))
         }
     }
     Box(
@@ -2891,14 +3469,14 @@ private fun EmbedTrackPicker(
                     color = MultiFlixColors.TextSecondary
                 )
             } else {
-                Column(
+                LazyColumn(
+                    state = listState,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 430.dp)
-                        .verticalScroll(scroll),
+                        .heightIn(max = 430.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    options.forEachIndexed { index, option ->
+                    itemsIndexed(options) { index, option ->
                         val focused = index == selectedIndex
                         val rowShape = RoundedCornerShape(10.dp)
                         Row(

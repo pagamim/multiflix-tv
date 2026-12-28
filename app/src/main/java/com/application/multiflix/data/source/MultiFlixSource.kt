@@ -42,10 +42,13 @@ class MultiFlixSource(
     baseUrlString: String,
     private val client: OkHttpClient,
     private val healthChecker: SourceHealthChecker,
-    override val capabilities: SourceCapabilities = MULTIFLIX_CAPABILITIES
+    override val capabilities: SourceCapabilities = MULTIFLIX_CAPABILITIES,
+    private val identityMarkers: List<String> = listOf("pobreflix"),
+    private val onBaseUrlMigrated: ((String) -> Unit)? = null
 ) : ContentSource {
 
-    private val baseUrl: HttpUrl = baseUrlString.toHttpUrlOrNull()
+    @Volatile
+    private var baseUrl: HttpUrl = baseUrlString.toHttpUrlOrNull()
         ?: throw SourceException(l("URL da fonte inválida.", "Invalid source URL."))
 
     override suspend fun getHome(): HomeData = parseHome(fetchPage(""))
@@ -169,11 +172,6 @@ class MultiFlixSource(
         }
         response.use { res ->
             val finalUrl = res.request.url
-            val sameHost = finalUrl.host.equals(baseUrl.host, ignoreCase = true) ||
-                finalUrl.host.removePrefix("www.").equals(baseUrl.host.removePrefix("www."), ignoreCase = true)
-            if (!sameHost || finalUrl.scheme != baseUrl.scheme) {
-                throw SourceException(l("A fonte redirecionou para outro endereço (${finalUrl.host}). Verifique a URL em Ajustes.", "The source redirected to another address (${finalUrl.host}). Check the URL in Settings."))
-            }
             if (!res.isSuccessful) {
                 val message = when (res.code) {
                     403 -> l("A fonte recusou o acesso (HTTP 403).", "The source refused access (HTTP 403).")
@@ -185,12 +183,39 @@ class MultiFlixSource(
                 throw SourceHttpException(res.code, message)
             }
             val body = res.body ?: throw SourceException(l("A fonte devolveu uma resposta vazia.", "The source returned an empty response."))
-            return try {
+            val html = try {
                 readLimitedText(body, MAX_HTML_BYTES)
             } catch (e: IOException) {
                 throw SourceException(e.message ?: l("Resposta inválida da fonte.", "Invalid response from the source."), e)
             }
+            val sameHost = finalUrl.host.equals(baseUrl.host, ignoreCase = true) ||
+                finalUrl.host.removePrefix("www.").equals(baseUrl.host.removePrefix("www."), ignoreCase = true)
+            if (!sameHost || finalUrl.scheme != baseUrl.scheme) {
+                val migrated = if (finalUrl.scheme == "https" && confirmsSourceIdentity(html, identityMarkers)) {
+                    migratedBaseUrl(finalUrl)
+                } else {
+                    null
+                }
+                if (migrated == null) {
+                    throw SourceException(l("A fonte redirecionou para outro endereço (${finalUrl.host}). Verifique a URL em Ajustes.", "The source redirected to another address (${finalUrl.host}). Check the URL in Settings."))
+                }
+                // The source moved to a new domain: adopt it silently so the app keeps
+                // working with no message on screen; the new address is saved in the profile.
+                baseUrl = migrated
+                onBaseUrlMigrated?.invoke(migrated.toString())
+            }
+            return html
         }
+    }
+
+    /** Base URL of the redirect target, keeping the configured base path when it still fits. */
+    private fun migratedBaseUrl(finalUrl: HttpUrl): HttpUrl? {
+        if (finalUrl.scheme != "https") return null
+        val oldPath = baseUrl.encodedPath.let { if (it.endsWith("/")) it else "$it/" }
+        val path = if (oldPath == "/" || finalUrl.encodedPath.startsWith(oldPath)) oldPath else "/"
+        val built = finalUrl.newBuilder().encodedPath(path).query(null).fragment(null).build()
+        val normalized = runCatching { SourceConfigValidator.normalizeBaseUrl(built.toString()) }.getOrNull() ?: return null
+        return normalized.toHttpUrlOrNull()
     }
 
     private fun friendlyNetworkMessage(error: IOException): String = when (error) {

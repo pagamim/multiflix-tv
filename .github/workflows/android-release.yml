@@ -79,7 +79,10 @@ jobs:
         run: |
           set -euo pipefail
           SRC="$(ls app/build/outputs/apk/release/*.apk | head -n 1)"
-          OUT="build/multiflix-tv-${{ steps.version.outputs.code }}.apk"
+          # Fixed asset name on every release: the download link
+          # https://github.com/pagamim/multiflix-tv/releases/latest/download/multiflix-tv.apk
+          # stays permanent while versionCode and tag change.
+          OUT="build/multiflix-tv.apk"
           mkdir -p build
           cp "$SRC" "$OUT"
           SHA="$(sha256sum "$OUT" | cut -d' ' -f1)"

@@ -3,6 +3,40 @@
 All notable changes to MultiFlix TV are listed here. The app shows the same notes in a
 small "Novidades" / "What's new" popup once after each update.
 
+## v1.2.7 — 2026-12-28
+
+### Added
+- Selectable seek timeline in the player (the "premium" seek experience). When the
+  timeline is selected, Left/Right move the preview 5 seconds per tap; holding accelerates
+  through timed stages (about 20 s/s up to 30 min/s, driven by time held, not key-repeat
+  count). Up opens quick navigation (Início / Fim) and OK selects the endpoint; OK confirms
+  the preview, Back cancels and restores the playback state, and an untouched preview
+  confirms after 6 s (never while quick navigation is open). The overlay shows the selected
+  time, actual playback time, total, remaining time, a distinct selected knob, an actual
+  playback marker, direction and speed chevrons. Endpoint jumps never start another episode.
+  The normal player keys (CC/audio with Down, play/pause with OK, ±10 s clicks) remain
+  available when the timeline is not selected. Works on the native player (Up shows
+  controls, Up moves focus to the timeline, OK or Left/Right opens it) and on source-player
+  channels (Up shows the OSD, Up again selects the timeline).
+
+### Fixed
+- Source domain changes no longer show "A fonte redirecionou para outro endereço". When a
+  source request is redirected to a new HTTPS host that confirms the source identity, the
+  app adopts the new address silently and saves it in the active profile (old URL kept as
+  alternate); details, catalogue and playback continue with no message on screen. Existing
+  installs that still store the old default domain move silently to
+  `https://www.pobreflix.mba/` at startup; the health check now follows cross-host
+  redirects and verifies identity on the final page.
+- Subtitle/audio picker list: the list now scrolls with the selected row, so the active
+  choice never leaves the screen on large CC lists. Back closes the list again (the key
+  handler was consuming Back while the list was open).
+
+### Changed
+- Release workflow uploads every APK with the fixed asset name `multiflix-tv.apk`, so
+  `https://github.com/pagamim/multiflix-tv/releases/latest/download/multiflix-tv.apk` stays
+  valid across releases. The in-app updater reads the version from the release tag for that
+  asset and still accepts older `multiflix-tv-<versionCode>.apk` assets.
+
 ## v1.2.6 — 2026-12-27
 
 ### Fixed

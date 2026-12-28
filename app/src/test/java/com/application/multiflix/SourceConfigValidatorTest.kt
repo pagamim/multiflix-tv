@@ -27,6 +27,13 @@ class SourceConfigValidatorTest {
     }
 
     @Test
+    fun defaultSourceIsCurrentDomainAndOldDomainIsLegacy() {
+        assertEquals("https://www.pobreflix.mba/", com.application.multiflix.domain.model.SourceConfig.DEFAULT_BASE_URL)
+        assertTrue(com.application.multiflix.domain.model.SourceConfig.LEGACY_BASE_URLS.contains("https://www.pobreflix.here/"))
+        assertFalse(com.application.multiflix.domain.model.SourceConfig.LEGACY_BASE_URLS.contains("https://www.pobreflix.mba/"))
+    }
+
+    @Test
     fun baseUrlIsNormalizedToHttpsWithTrailingSlash() {
         assertEquals("https://www.pobreflix.here/", SourceConfigValidator.normalizeBaseUrl("https://www.pobreflix.here"))
         assertEquals("https://www.pobreflix.here/", SourceConfigValidator.normalizeBaseUrl("  https://WWW.POBREFLIX.HERE  "))
@@ -87,7 +94,7 @@ class SourceConfigValidatorTest {
         assertTrue(SourceConfigValidator.validate(defaultSourceBundle()).isEmpty())
         val normalized = SourceConfigValidator.normalize(defaultSourceBundle())
         assertEquals("principal", normalized.activeSource)
-        assertEquals("https://www.pobreflix.here/", normalized.sources.single().baseUrl)
+        assertEquals("https://www.pobreflix.mba/", normalized.sources.single().baseUrl)
     }
 
     @Test

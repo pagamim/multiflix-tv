@@ -11,7 +11,6 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.jsoup.Jsoup
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.ConnectException
@@ -22,8 +21,8 @@ import javax.net.ssl.SSLException
 
 /**
  * Source health checker with explicit states. A check makes one request per redirect hop
- * (max 3, same-host/www only), never retries aggressively, never disables TLS validation,
- * and never follows a redirect to an unrelated domain.
+ * (max 3, HTTPS only), never retries aggressively, never disables TLS validation, and
+ * verifies the source identity markers on the final page after a cross-host redirect.
  */
 class SourceHealthChecker(
     private val client: OkHttpClient,
@@ -113,11 +112,7 @@ class SourceHealthChecker(
                         } catch (e: IOException) {
                             return finish(false, HealthStatus.UNREACHABLE, l("Resposta inválida: ${e.message}", "Invalid response: ${e.message}"), code)
                         }
-                        val doc = runCatching { Jsoup.parse(body) }.getOrNull()
-                        val title = doc?.title().orEmpty().lowercase()
-                        val ogSite = doc?.selectFirst("meta[property=og:site_name]")?.attr("content").orEmpty().lowercase()
-                        val identityText = "$title $ogSite"
-                        if (markers.none { identityText.contains(it) }) {
+                        if (!confirmsSourceIdentity(body, markers)) {
                             return finish(
                                 false,
                                 HealthStatus.UNEXPECTED_CONTENT,
@@ -142,9 +137,7 @@ class SourceHealthChecker(
                             return finish(false, HealthStatus.UNEXPECTED_REDIRECT, l("Redirecionamento inválido.", "Invalid redirect."), code)
                         }
                         val secure = next.scheme == "https" || (allowHttpForTesting && next.scheme == "http")
-                        val sameHost = next.host.equals(current.host, ignoreCase = true) ||
-                            next.host.removePrefix("www.").equals(current.host.removePrefix("www."), ignoreCase = true)
-                        if (!secure || !sameHost || next.port != current.port) {
+                        if (!secure) {
                             return finish(
                                 false,
                                 HealthStatus.UNEXPECTED_REDIRECT,
@@ -153,6 +146,8 @@ class SourceHealthChecker(
                                 next.toString()
                             )
                         }
+                        // A redirect to a new host is followed; the identity markers of the
+                        // final page confirm that it is still the real source (domain moves).
                         current = next
                     }
                     code == 403 -> return finish(false, HealthStatus.FORBIDDEN, l("A fonte recusou o acesso (HTTP 403).", "The source refused access (HTTP 403)."), code)

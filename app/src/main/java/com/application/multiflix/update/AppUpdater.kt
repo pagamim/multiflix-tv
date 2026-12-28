@@ -66,17 +66,32 @@ sealed interface UpdateState {
 
 private val releaseJson = Json { ignoreUnknownKeys = true; isLenient = true }
 private val apkAssetRegex = Regex("""multiflix-tv-(\d+)\.apk""")
+private val fixedApkAssetName = "multiflix-tv.apk"
+private val releaseTagRegex = Regex("""^[vV](\d+)\.(\d+)\.(\d+)(?:[-+].*)?$""")
+
+/** Version code of a release tag like v1.2.7 (same rule as the CI workflow). */
+internal fun versionCodeFromTag(tag: String): Int? {
+    val match = releaseTagRegex.matchEntire(tag.trim()) ?: return null
+    val major = match.groupValues[1].toIntOrNull() ?: return null
+    val minor = match.groupValues[2].toIntOrNull() ?: return null
+    val patch = match.groupValues[3].toIntOrNull() ?: return null
+    return major * 10_000 + minor * 100 + patch
+}
 
 /**
- * Reads the latest GitHub release. The APK asset must be named multiflix-tv-<versionCode>.apk;
- * the sha256 digest of the asset is used when GitHub provides it.
+ * Reads the latest GitHub release. The permanent asset is named multiflix-tv.apk and takes
+ * its version from the release tag; older assets named multiflix-tv-<versionCode>.apk are
+ * still accepted. The sha256 digest of the asset is used when GitHub provides it.
  */
 internal fun parseLatestRelease(raw: String): ReleaseInfo? {
     val release = runCatching { releaseJson.decodeFromString<GitHubRelease>(raw) }.getOrNull() ?: return null
-    if (release.draft) return null
+    if (release.draft || release.prerelease) return null
+    val tagCode = versionCodeFromTag(release.tag_name)
     val best = release.assets.mapNotNull { asset ->
-        val match = apkAssetRegex.matchEntire(asset.name) ?: return@mapNotNull null
-        val code = match.groupValues[1].toIntOrNull() ?: return@mapNotNull null
+        val code = when {
+            asset.name == fixedApkAssetName -> tagCode
+            else -> apkAssetRegex.matchEntire(asset.name)?.groupValues?.get(1)?.toIntOrNull()
+        } ?: return@mapNotNull null
         code to asset
     }.maxByOrNull { it.first } ?: return null
     val (code, apk) = best
