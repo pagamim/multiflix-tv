@@ -21,7 +21,7 @@ app screen, with the rest of the page hidden and native overlay controls.
 - Skip Intro Phase 1 (manual timestamps): in the player options, mark the start and end of an opening ("Marcar intro: início" / "Marcar intro: fim"); the range is stored locally in Room per movie or season/episode and survives app restarts.
 - Inside the saved range, the source-player options row lists "Pular abertura" first (with the footer hint) and a top-right "Pular abertura · Baixo + OK" pill stays visible; the native player shows Skip intro and Mark intro buttons in its controls. Activating skip seeks to the segment end, resumes playback and shows a confirmation badge/hint. Entering the window auto-shows the controls; normal playback, seek and CC/audio behavior outside the window is unchanged.
 - Manual timestamps only in this phase; IntroDB external lookup is not included.
-- Release APK: `docs/multiflix-tv.apk` (versionCode 10208, versionName 1.2.8, signed with the MultiFlix release key, SHA-256 `<pending>`); GitHub release: https://github.com/pagamim/multiflix-tv/releases/tag/v1.2.8
+- Release APK: `docs/multiflix-tv.apk` (versionCode 10208, versionName 1.2.8, signed with the MultiFlix release key, SHA-256 `d09a21466d9a4b9bd7fbadb59803b2e62386d69f4ebfead2a61b0ab8f3951a06`); GitHub release: https://github.com/pagamim/multiflix-tv/releases/tag/v1.2.8
 
 ## v1.2.7 — Auto source domain, selectable seek timeline, CC list scroll, fixed APK name (2026-12-28)
 
