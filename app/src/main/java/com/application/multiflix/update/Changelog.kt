@@ -20,6 +20,24 @@ data class ReleaseNote(
 object AppChangelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 10209,
+            versionName = "1.2.9",
+            items = listOf(
+                ChangelogItem(
+                    "Navegação com foco circular: Esquerda no primeiro item vai para o último e Direita no último vai para o primeiro, em todos os menus, linhas e controlos do player.",
+                    "Focus wrap in menus: Left on the first item goes to the last and Right on the last goes to the first, in every menu, row and player control."
+                ),
+                ChangelogItem(
+                    "O app verifica atualizações a cada hora. Se houver uma nova versão, aparece uma janela obrigatória com a versão e as novidades; se estiver a ver algo, a janela espera que a reprodução termine.",
+                    "The app checks for updates every hour. If a new version is available, a mandatory popup shows the version and changelog; if you are watching something, it waits until playback ends."
+                ),
+                ChangelogItem(
+                    "Os controlos manuais de Pular abertura foram removidos desta versão de produção.",
+                    "The manual Skip intro controls were removed from this production release."
+                )
+            )
+        ),
+        ReleaseNote(
             versionCode = 10208,
             versionName = "1.2.8",
             items = listOf(

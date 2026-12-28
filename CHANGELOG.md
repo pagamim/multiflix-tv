@@ -3,6 +3,22 @@
 All notable changes to MultiFlix TV are listed here. The app shows the same notes in a
 small "Novidades" / "What's new" popup once after each update.
 
+## v1.2.9 — 2026-12-28
+
+### Added
+- Circular horizontal focus wrap on every menu and row: Left on the first item jumps
+  to the last item and Right on the last item jumps to the first item (top bar, settings,
+  home hero, catalog filters, details seasons, search, live TV, dialogs and player
+  controls).
+- Hourly update check. When a newer GitHub release exists, a mandatory popup shows the
+  version and the changelog (release notes, with the local changelog as fallback). The
+  popup cannot be closed and stays through download, permission and install errors.
+  While a player screen is open, the popup waits until playback finishes.
+
+### Changed
+- Removed the manual Skip Intro marking and skip controls from the production app
+  (per the v1.2.8 next-release decision).
+
 ## v1.2.8 — 2026-12-28
 
 ### Added

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -64,7 +65,9 @@ import com.application.multiflix.ui.components.AppChip
 import com.application.multiflix.ui.components.AppText
 import com.application.multiflix.ui.components.ButtonStyle
 import com.application.multiflix.ui.components.FocusOnEnter
+import com.application.multiflix.ui.components.HorizontalFocusWrapState
 import com.application.multiflix.ui.components.LoadingState
+import com.application.multiflix.ui.components.rememberHorizontalFocusWrap
 import com.application.multiflix.ui.components.RatingPill
 import com.application.multiflix.ui.components.SmallBadge
 import com.application.multiflix.ui.components.SnackbarMessage
@@ -77,7 +80,8 @@ fun DetailsScreen(
 ) {
     val vm: DetailsViewModel = appViewModel { DetailsViewModel(it, preview) }
     val state by vm.uiState.collectAsState()
-    val playFocus = remember { FocusRequester() }
+    val heroFocusWrap = rememberHorizontalFocusWrap()
+    val playFocus = heroFocusWrap.requester(0)
     FocusOnEnter(playFocus, enabled = true, delayMs = 200)
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -90,6 +94,7 @@ fun DetailsScreen(
                 DetailsHero(
                     state = state,
                     playFocus = playFocus,
+                    heroFocusWrap = heroFocusWrap,
                     onMainPlay = { onPlay(vm.mainPlayAction()) },
                     onToggleList = vm::toggleWatchlist
                 )
@@ -138,16 +143,21 @@ fun DetailsScreen(
                             }
                         } else {
                             item(key = "seasons-chips") {
+                                val seasonListState = rememberLazyListState()
+                                val seasonWrap = rememberHorizontalFocusWrap(seasonListState)
                                 LazyRow(
-                                    state = rememberLazyListState(),
+                                    state = seasonListState,
+                                    modifier = Modifier.then(seasonWrap.wrapModifier(seasons.size)),
                                     contentPadding = PaddingValues(horizontal = 24.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    items(seasons, key = { it.number }) { season ->
+                                    itemsIndexed(seasons, key = { _, season -> season.number }) { index, season ->
                                         AppChip(
                                             text = season.title.ifBlank { l("Temporada ${season.number}", "Season ${season.number}") },
                                             selected = state.selectedSeason == season.number,
-                                            onClick = { vm.onSeasonSelected(season.number) }
+                                            onClick = { vm.onSeasonSelected(season.number) },
+                                            focusRequester = seasonWrap.requester(index),
+                                            onFocusedChange = { seasonWrap.onFocusedChange(index, it) }
                                         )
                                     }
                                 }
@@ -196,6 +206,7 @@ fun DetailsScreen(
 private fun DetailsHero(
     state: DetailsUiState,
     playFocus: FocusRequester,
+    heroFocusWrap: HorizontalFocusWrapState,
     onMainPlay: () -> Unit,
     onToggleList: () -> Unit
 ) {
@@ -304,7 +315,9 @@ private fun DetailsHero(
                     )
                 }
                 Row(
-                    modifier = Modifier.padding(top = 4.dp),
+                    modifier = Modifier
+                        .padding(top = 4.dp)
+                        .then(heroFocusWrap.wrapModifier(2)),
                     horizontalArrangement = Arrangement.spacedBy(9.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -320,13 +333,16 @@ private fun DetailsHero(
                         onClick = onMainPlay,
                         icon = Icons.Filled.PlayArrow,
                         style = ButtonStyle.PRIMARY,
-                        focusRequester = playFocus
+                        focusRequester = playFocus,
+                        onFocusedChange = { heroFocusWrap.onFocusedChange(0, it) }
                     )
                     AppButton(
                         text = if (state.isSaved) l("Na Minha Lista", "In My List") else l("Minha Lista", "My List"),
                         onClick = onToggleList,
                         icon = if (state.isSaved) Icons.Filled.Check else Icons.Filled.Add,
-                        style = ButtonStyle.SECONDARY
+                        style = ButtonStyle.SECONDARY,
+                        focusRequester = heroFocusWrap.requester(1),
+                        onFocusedChange = { heroFocusWrap.onFocusedChange(1, it) }
                     )
                 }
             }

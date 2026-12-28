@@ -66,6 +66,7 @@ import com.application.multiflix.ui.components.AppTextField
 import com.application.multiflix.ui.components.ButtonStyle
 import com.application.multiflix.ui.components.FocusOnEnter
 import com.application.multiflix.ui.components.HealthBadge
+import com.application.multiflix.ui.components.rememberHorizontalFocusWrap
 import com.application.multiflix.ui.components.SmallBadge
 import com.application.multiflix.ui.components.SnackbarMessage
 import com.application.multiflix.ui.theme.MultiFlixColors
@@ -274,6 +275,7 @@ private fun LanguageCard(
     onSelect: (AppLanguage) -> Unit,
     focusRequester: FocusRequester
 ) {
+    val focusWrap = rememberHorizontalFocusWrap()
     SectionCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -299,6 +301,7 @@ private fun LanguageCard(
             }
         }
         Row(
+            modifier = Modifier.then(focusWrap.wrapModifier(AppLanguage.entries.size)),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(9.dp)
         ) {
@@ -307,7 +310,8 @@ private fun LanguageCard(
                     text = option.label,
                     selected = language == option,
                     onClick = { onSelect(option) },
-                    focusRequester = if (index == 0) focusRequester else null
+                    focusRequester = focusWrap.requester(index, if (index == 0) focusRequester else null),
+                    onFocusedChange = { focusWrap.onFocusedChange(index, it) }
                 )
             }
         }
@@ -355,6 +359,7 @@ private fun PasswordDialog(
     var text by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     val fieldFocus = remember { FocusRequester() }
+    val focusWrap = rememberHorizontalFocusWrap()
     AppDialog(title = l("Configurações avançadas", "Advanced settings"), onDismiss = onDismiss) {
         AppText(
             text = l(
@@ -379,11 +384,19 @@ private fun PasswordDialog(
             AppText(text = error.orEmpty(), size = 12.sp, color = MultiFlixColors.Error, maxLines = 2)
         }
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(focusWrap.wrapModifier(2)),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.End)
         ) {
-            AppButton(text = l("Cancelar", "Cancel"), onClick = onDismiss, style = ButtonStyle.SECONDARY)
+            AppButton(
+                text = l("Cancelar", "Cancel"),
+                onClick = onDismiss,
+                style = ButtonStyle.SECONDARY,
+                focusRequester = focusWrap.requester(0),
+                onFocusedChange = { focusWrap.onFocusedChange(0, it) }
+            )
             AppButton(
                 text = l("Entrar", "Unlock"),
                 onClick = {
@@ -391,7 +404,9 @@ private fun PasswordDialog(
                     else error = l("Senha incorreta.", "Wrong password.")
                 },
                 style = ButtonStyle.PRIMARY,
-                enabled = text.isNotBlank()
+                enabled = text.isNotBlank(),
+                focusRequester = focusWrap.requester(1),
+                onFocusedChange = { focusWrap.onFocusedChange(1, it) }
             )
         }
         FocusOnEnter(fieldFocus, delayMs = 240)
@@ -585,6 +600,7 @@ private fun SourceStatusCard(
 ) {
     val profile = state.activeProfile
     val primaryHealth = profile?.let { state.health[it.baseUrl] }
+    val focusWrap = rememberHorizontalFocusWrap()
     SectionCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -631,6 +647,7 @@ private fun SourceStatusCard(
             )
         }
         Row(
+            modifier = Modifier.then(focusWrap.wrapModifier(3)),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(9.dp)
         ) {
@@ -640,18 +657,23 @@ private fun SourceStatusCard(
                 icon = Icons.Filled.Refresh,
                 style = ButtonStyle.PRIMARY,
                 enabled = !isTesting && profile != null,
-                focusRequester = testFocus
+                focusRequester = focusWrap.requester(0, testFocus),
+                onFocusedChange = { focusWrap.onFocusedChange(0, it) }
             )
             AppButton(
                 text = l("Trocar perfil", "Switch profile"),
                 onClick = onProfiles,
-                style = ButtonStyle.SECONDARY
+                style = ButtonStyle.SECONDARY,
+                focusRequester = focusWrap.requester(1),
+                onFocusedChange = { focusWrap.onFocusedChange(1, it) }
             )
             AppButton(
                 text = l("Adicionar perfil", "Add profile"),
                 onClick = onAddProfile,
                 icon = Icons.Filled.Add,
-                style = ButtonStyle.SECONDARY
+                style = ButtonStyle.SECONDARY,
+                focusRequester = focusWrap.requester(2),
+                onFocusedChange = { focusWrap.onFocusedChange(2, it) }
             )
             if (isTesting) {
                 CircularProgressIndicator(
@@ -741,9 +763,19 @@ private fun UrlCard(
         } else {
             profile.alternateBaseUrls.forEachIndexed { index, url ->
                 val health = state.health[url]
+                val rowWrap = rememberHorizontalFocusWrap()
+                val upEnabled = index > 0
+                val downEnabled = index < profile.alternateBaseUrls.lastIndex
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .then(rowWrap.wrapModifier(4) { idx ->
+                            when (idx) {
+                                0 -> upEnabled
+                                1 -> downEnabled
+                                else -> true
+                            }
+                        })
                         .clip(RoundedCornerShape(10.dp))
                         .background(MultiFlixColors.BackgroundElevated)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -769,29 +801,37 @@ private fun UrlCard(
                         icon = Icons.Filled.KeyboardArrowUp,
                         contentDescription = l("Mover para cima", "Move up"),
                         onClick = { onMoveAlternate(url, -1) },
-                        enabled = index > 0,
-                        size = 36.dp
+                        enabled = upEnabled,
+                        size = 36.dp,
+                        focusRequester = rowWrap.requester(0),
+                        onFocusedChange = { rowWrap.onFocusedChange(0, it) }
                     )
                     AppIconButton(
                         icon = Icons.Filled.KeyboardArrowDown,
                         contentDescription = l("Mover para baixo", "Move down"),
                         onClick = { onMoveAlternate(url, 1) },
-                        enabled = index < profile.alternateBaseUrls.lastIndex,
-                        size = 36.dp
+                        enabled = downEnabled,
+                        size = 36.dp,
+                        focusRequester = rowWrap.requester(1),
+                        onFocusedChange = { rowWrap.onFocusedChange(1, it) }
                     )
                     AppIconButton(
                         icon = Icons.Filled.Star,
                         contentDescription = l("Promover a URL principal", "Promote to main URL"),
                         onClick = { onPromote(url) },
                         style = ButtonStyle.SECONDARY,
-                        size = 36.dp
+                        size = 36.dp,
+                        focusRequester = rowWrap.requester(2),
+                        onFocusedChange = { rowWrap.onFocusedChange(2, it) }
                     )
                     AppIconButton(
                         icon = Icons.Filled.Delete,
                         contentDescription = l("Remover URL alternativa", "Remove alternate URL"),
                         onClick = { onRemoveAlternate(url) },
                         style = ButtonStyle.DANGER,
-                        size = 36.dp
+                        size = 36.dp,
+                        focusRequester = rowWrap.requester(3),
+                        onFocusedChange = { rowWrap.onFocusedChange(3, it) }
                     )
                 }
             }
@@ -815,6 +855,7 @@ private fun RemoteCard(
     onRemove: () -> Unit
 ) {
     val remote = state.remote
+    val focusWrap = rememberHorizontalFocusWrap()
     SectionCard {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -858,19 +899,34 @@ private fun RemoteCard(
             )
         }
         Row(
+            modifier = Modifier.then(focusWrap.wrapModifier(if (remote.url.isNotBlank()) 3 else 2)),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(9.dp)
         ) {
-            AppButton(text = l("Definir URL", "Set URL"), onClick = onEdit, style = ButtonStyle.SECONDARY)
+            AppButton(
+                text = l("Definir URL", "Set URL"),
+                onClick = onEdit,
+                style = ButtonStyle.SECONDARY,
+                focusRequester = focusWrap.requester(0),
+                onFocusedChange = { focusWrap.onFocusedChange(0, it) }
+            )
             AppButton(
                 text = l("Atualizar agora", "Refresh now"),
                 onClick = onRefresh,
                 icon = Icons.Filled.Refresh,
                 style = ButtonStyle.PRIMARY,
-                enabled = remote.url.isNotBlank()
+                enabled = remote.url.isNotBlank(),
+                focusRequester = focusWrap.requester(1),
+                onFocusedChange = { focusWrap.onFocusedChange(1, it) }
             )
             if (remote.url.isNotBlank()) {
-                AppButton(text = l("Remover URL", "Remove URL"), onClick = onRemove, style = ButtonStyle.DANGER)
+                AppButton(
+                    text = l("Remover URL", "Remove URL"),
+                    onClick = onRemove,
+                    style = ButtonStyle.DANGER,
+                    focusRequester = focusWrap.requester(2),
+                    onFocusedChange = { focusWrap.onFocusedChange(2, it) }
+                )
             }
         }
         AppText(
@@ -889,20 +945,36 @@ private fun TransferCard(
     onImport: () -> Unit,
     onRevert: () -> Unit
 ) {
+    val focusWrap = rememberHorizontalFocusWrap()
     SectionCard {
         AppText(text = l("Importar, exportar e reverter", "Import, export and revert"), size = 15.sp, weight = FontWeight.Bold, maxLines = 1)
         Row(
+            modifier = Modifier.then(focusWrap.wrapModifier(3)),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(9.dp)
         ) {
-            AppButton(text = l("Exportar JSON", "Export JSON"), onClick = onExport, style = ButtonStyle.SECONDARY)
-            AppButton(text = l("Importar JSON", "Import JSON"), onClick = onImport, style = ButtonStyle.SECONDARY)
+            AppButton(
+                text = l("Exportar JSON", "Export JSON"),
+                onClick = onExport,
+                style = ButtonStyle.SECONDARY,
+                focusRequester = focusWrap.requester(0),
+                onFocusedChange = { focusWrap.onFocusedChange(0, it) }
+            )
+            AppButton(
+                text = l("Importar JSON", "Import JSON"),
+                onClick = onImport,
+                style = ButtonStyle.SECONDARY,
+                focusRequester = focusWrap.requester(1),
+                onFocusedChange = { focusWrap.onFocusedChange(1, it) }
+            )
             AppButton(
                 text = l("Reverter", "Revert"),
                 onClick = onRevert,
                 icon = Icons.Filled.Refresh,
                 style = ButtonStyle.DANGER,
-                enabled = hasPrevious
+                enabled = hasPrevious,
+                focusRequester = focusWrap.requester(2),
+                onFocusedChange = { focusWrap.onFocusedChange(2, it) }
             )
         }
         AppText(
@@ -1008,9 +1080,19 @@ private fun HomeRowSetting(
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit
 ) {
+    val rowWrap = rememberHorizontalFocusWrap()
+    val upEnabled = index > 0
+    val downEnabled = index < count - 1
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(rowWrap.wrapModifier(3) { idx ->
+                when (idx) {
+                    1 -> upEnabled
+                    2 -> downEnabled
+                    else -> true
+                }
+            })
             .clip(RoundedCornerShape(12.dp))
             .background(if (row.enabled) MultiFlixColors.Surface else MultiFlixColors.Surface.copy(alpha = 0.5f))
             .padding(horizontal = 14.dp, vertical = 8.dp),
@@ -1036,21 +1118,27 @@ private fun HomeRowSetting(
         AppChip(
             text = if (row.enabled) l("Ativa", "Shown") else l("Oculta", "Hidden"),
             selected = row.enabled,
-            onClick = onToggle
+            onClick = onToggle,
+            focusRequester = rowWrap.requester(0),
+            onFocusedChange = { rowWrap.onFocusedChange(0, it) }
         )
         AppIconButton(
             icon = Icons.Filled.KeyboardArrowUp,
             contentDescription = l("Mover para cima", "Move up"),
             onClick = onMoveUp,
-            enabled = index > 0,
-            size = 34.dp
+            enabled = upEnabled,
+            size = 34.dp,
+            focusRequester = rowWrap.requester(1),
+            onFocusedChange = { rowWrap.onFocusedChange(1, it) }
         )
         AppIconButton(
             icon = Icons.Filled.KeyboardArrowDown,
             contentDescription = l("Mover para baixo", "Move down"),
             onClick = onMoveDown,
-            enabled = index < count - 1,
-            size = 34.dp
+            enabled = downEnabled,
+            size = 34.dp,
+            focusRequester = rowWrap.requester(2),
+            onFocusedChange = { rowWrap.onFocusedChange(2, it) }
         )
     }
 }
@@ -1088,6 +1176,7 @@ private fun UpdateCard(
     onCheck: () -> Unit,
     onInstall: () -> Unit
 ) {
+    val focusWrap = rememberHorizontalFocusWrap()
     SectionCard {
         AppText(text = l("Atualizações", "Updates"), size = 15.sp, weight = FontWeight.Bold, maxLines = 1)
         AppText(
@@ -1118,7 +1207,9 @@ private fun UpdateCard(
             color = if (state is UpdateState.Error) MultiFlixColors.Error else MultiFlixColors.TextSecondary,
             lineHeight = 17.sp
         )
+        val hasInstall = state is UpdateState.Available || state is UpdateState.NeedsPermission
         Row(
+            modifier = Modifier.then(focusWrap.wrapModifier(if (hasInstall) 2 else 1)),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(9.dp)
         ) {
@@ -1128,14 +1219,18 @@ private fun UpdateCard(
                 onClick = onCheck,
                 icon = Icons.Filled.Refresh,
                 style = ButtonStyle.SECONDARY,
-                enabled = !busy
+                enabled = !busy,
+                focusRequester = focusWrap.requester(0),
+                onFocusedChange = { focusWrap.onFocusedChange(0, it) }
             )
-            if (state is UpdateState.Available || state is UpdateState.NeedsPermission) {
+            if (hasInstall) {
                 AppButton(
                     text = l("Baixar e instalar", "Download and install"),
                     onClick = onInstall,
                     style = ButtonStyle.PRIMARY,
-                    enabled = !busy
+                    enabled = !busy,
+                    focusRequester = focusWrap.requester(1),
+                    onFocusedChange = { focusWrap.onFocusedChange(1, it) }
                 )
             }
         }
@@ -1151,6 +1246,7 @@ private fun ProfilesDialog(
     onDismiss: () -> Unit
 ) {
     val closeFocus = remember { FocusRequester() }
+    val focusWrap = rememberHorizontalFocusWrap()
     AppDialog(title = l("Perfis de fonte", "Source profiles"), onDismiss = onDismiss, maxWidth = 640.dp) {
         Column(
             modifier = Modifier
@@ -1161,9 +1257,14 @@ private fun ProfilesDialog(
         ) {
             state.bundle.sources.forEach { profile ->
                 val active = profile.id == state.bundle.activeSource
+                val deleteEnabled = state.bundle.sources.size > 1
+                val profileWrap = rememberHorizontalFocusWrap()
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .then(profileWrap.wrapModifier(2) { idx ->
+                            if (idx == 0) !active else deleteEnabled
+                        })
                         .clip(RoundedCornerShape(10.dp))
                         .background(MultiFlixColors.Surface)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -1186,19 +1287,29 @@ private fun ProfilesDialog(
                         )
                     }
                     if (!active) {
-                        AppButton(text = l("Ativar", "Activate"), onClick = { onActivate(profile.id) }, style = ButtonStyle.PRIMARY)
+                        AppButton(
+                            text = l("Ativar", "Activate"),
+                            onClick = { onActivate(profile.id) },
+                            style = ButtonStyle.PRIMARY,
+                            focusRequester = profileWrap.requester(0),
+                            onFocusedChange = { profileWrap.onFocusedChange(0, it) }
+                        )
                     }
                     AppButton(
                         text = l("Excluir", "Delete"),
                         onClick = { onDelete(profile.id) },
                         style = ButtonStyle.DANGER,
-                        enabled = state.bundle.sources.size > 1
+                        enabled = deleteEnabled,
+                        focusRequester = profileWrap.requester(1),
+                        onFocusedChange = { profileWrap.onFocusedChange(1, it) }
                     )
                 }
             }
         }
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(focusWrap.wrapModifier(2)),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.End)
         ) {
@@ -1206,13 +1317,16 @@ private fun ProfilesDialog(
                 text = l("Adicionar perfil", "Add profile"),
                 onClick = onAdd,
                 icon = Icons.Filled.Add,
-                style = ButtonStyle.SECONDARY
+                style = ButtonStyle.SECONDARY,
+                focusRequester = focusWrap.requester(0),
+                onFocusedChange = { focusWrap.onFocusedChange(0, it) }
             )
             AppButton(
                 text = l("Fechar", "Close"),
                 onClick = onDismiss,
                 style = ButtonStyle.PRIMARY,
-                focusRequester = closeFocus
+                focusRequester = focusWrap.requester(1, closeFocus),
+                onFocusedChange = { focusWrap.onFocusedChange(1, it) }
             )
         }
         FocusOnEnter(closeFocus, delayMs = 240)
@@ -1227,6 +1341,7 @@ private fun AddProfileDialog(
     var name by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
     val nameFocus = remember { FocusRequester() }
+    val focusWrap = rememberHorizontalFocusWrap()
     AppDialog(title = l("Adicionar perfil", "Add profile"), onDismiss = onDismiss) {
         AppText(text = l("Nome do perfil", "Profile name"), size = 12.sp, weight = FontWeight.SemiBold, color = MultiFlixColors.TextSecondary)
         AppTextField(
@@ -1248,11 +1363,19 @@ private fun AddProfileDialog(
             lineHeight = 15.sp
         )
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(focusWrap.wrapModifier(2)),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.End)
         ) {
-            AppButton(text = l("Cancelar", "Cancel"), onClick = onDismiss, style = ButtonStyle.SECONDARY)
+            AppButton(
+                text = l("Cancelar", "Cancel"),
+                onClick = onDismiss,
+                style = ButtonStyle.SECONDARY,
+                focusRequester = focusWrap.requester(0),
+                onFocusedChange = { focusWrap.onFocusedChange(0, it) }
+            )
             AppButton(
                 text = l("Adicionar", "Add"),
                 onClick = {
@@ -1262,7 +1385,9 @@ private fun AddProfileDialog(
                     }
                 },
                 style = ButtonStyle.PRIMARY,
-                enabled = name.isNotBlank() && url.isNotBlank()
+                enabled = name.isNotBlank() && url.isNotBlank(),
+                focusRequester = focusWrap.requester(1),
+                onFocusedChange = { focusWrap.onFocusedChange(1, it) }
             )
         }
         FocusOnEnter(nameFocus, delayMs = 240)
@@ -1282,6 +1407,7 @@ private fun InputDialog(
 ) {
     var text by remember { mutableStateOf(initialValue) }
     val fieldFocus = remember { FocusRequester() }
+    val focusWrap = rememberHorizontalFocusWrap()
     AppDialog(title = title, onDismiss = onDismiss, maxWidth = if (multiline) 620.dp else 560.dp) {
         AppText(text = label, size = 12.sp, color = MultiFlixColors.TextSecondary, lineHeight = 17.sp)
         if (multiline) {
@@ -1300,11 +1426,19 @@ private fun InputDialog(
             )
         }
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(focusWrap.wrapModifier(2)),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.End)
         ) {
-            AppButton(text = l("Cancelar", "Cancel"), onClick = onDismiss, style = ButtonStyle.SECONDARY)
+            AppButton(
+                text = l("Cancelar", "Cancel"),
+                onClick = onDismiss,
+                style = ButtonStyle.SECONDARY,
+                focusRequester = focusWrap.requester(0),
+                onFocusedChange = { focusWrap.onFocusedChange(0, it) }
+            )
             AppButton(
                 text = confirmLabel,
                 onClick = {
@@ -1315,7 +1449,9 @@ private fun InputDialog(
                     }
                 },
                 style = ButtonStyle.PRIMARY,
-                enabled = text.isNotBlank()
+                enabled = text.isNotBlank(),
+                focusRequester = focusWrap.requester(1),
+                onFocusedChange = { focusWrap.onFocusedChange(1, it) }
             )
         }
         FocusOnEnter(fieldFocus, delayMs = 240)
@@ -1330,6 +1466,7 @@ private fun ExportDialog(
 ) {
     val json = action.exportedJson ?: return
     val closeFocus = remember { FocusRequester() }
+    val focusWrap = rememberHorizontalFocusWrap()
     AppDialog(title = l("Exportar configuração", "Export configuration"), onDismiss = onDismiss, maxWidth = 620.dp) {
         AppText(text = l("JSON da configuração atual", "Current configuration JSON"), size = 12.sp, weight = FontWeight.SemiBold, color = MultiFlixColors.TextSecondary)
         Box(
@@ -1353,16 +1490,25 @@ private fun ExportDialog(
             )
         }
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(focusWrap.wrapModifier(2)),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.End)
         ) {
-            AppButton(text = l("Salvar em arquivo", "Save to file"), onClick = onSaveFile, style = ButtonStyle.SECONDARY)
+            AppButton(
+                text = l("Salvar em arquivo", "Save to file"),
+                onClick = onSaveFile,
+                style = ButtonStyle.SECONDARY,
+                focusRequester = focusWrap.requester(0),
+                onFocusedChange = { focusWrap.onFocusedChange(0, it) }
+            )
             AppButton(
                 text = l("Fechar", "Close"),
                 onClick = onDismiss,
                 style = ButtonStyle.PRIMARY,
-                focusRequester = closeFocus
+                focusRequester = focusWrap.requester(1, closeFocus),
+                onFocusedChange = { focusWrap.onFocusedChange(1, it) }
             )
         }
         FocusOnEnter(closeFocus, delayMs = 240)

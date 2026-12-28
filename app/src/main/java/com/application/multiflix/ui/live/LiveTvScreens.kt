@@ -82,6 +82,7 @@ import com.application.multiflix.ui.components.EmptyState
 import com.application.multiflix.ui.components.ErrorState
 import com.application.multiflix.ui.components.FocusOnEnter
 import com.application.multiflix.ui.components.LoadingState
+import com.application.multiflix.ui.components.rememberHorizontalFocusWrap
 import com.application.multiflix.ui.components.SmallBadge
 import com.application.multiflix.ui.components.SnackbarMessage
 import com.application.multiflix.ui.theme.MultiFlixColors
@@ -217,6 +218,8 @@ fun LiveListScreen(
     var message by remember { mutableStateOf<String?>(null) }
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
     val initialFocus = remember { FocusRequester() }
+    val groupWrap = rememberHorizontalFocusWrap()
+    val sportsWrap = rememberHorizontalFocusWrap()
     var focusDone by remember(section) { mutableStateOf(false) }
     val retryFocus = remember { FocusRequester() }
 
@@ -292,7 +295,10 @@ fun LiveListScreen(
                             )
                         }
                         when (section) {
-                            LiveSection.PORTUGAL -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            LiveSection.PORTUGAL -> Row(
+                                modifier = Modifier.then(groupWrap.wrapModifier(4)),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 val groups = listOf(
                                     LiveGroup.PORTUGAL,
                                     LiveGroup.RADIOS,
@@ -304,21 +310,28 @@ fun LiveListScreen(
                                         text = item.label,
                                         selected = group == item,
                                         onClick = { group = item },
-                                        focusRequester = if (index == 0) initialFocus else null
+                                        focusRequester = groupWrap.requester(index, if (index == 0) initialFocus else null),
+                                        onFocusedChange = { groupWrap.onFocusedChange(index, it) }
                                     )
                                 }
                             }
-                            LiveSection.SPORTS -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            LiveSection.SPORTS -> Row(
+                                modifier = Modifier.then(sportsWrap.wrapModifier(2)),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 AppChip(
                                     text = l("Canais (${list.size})", "Channels (${list.size})"),
                                     selected = sportsTab == 0,
                                     onClick = { sportsTab = 0 },
-                                    focusRequester = initialFocus
+                                    focusRequester = sportsWrap.requester(0, initialFocus),
+                                    onFocusedChange = { sportsWrap.onFocusedChange(0, it) }
                                 )
                                 AppChip(
                                     text = if (epg.isEmpty()) l("Jogos (EPG)", "Matches (EPG)") else l("Jogos (${events.size})", "Matches (${events.size})"),
                                     selected = sportsTab == 1,
-                                    onClick = { sportsTab = 1 }
+                                    onClick = { sportsTab = 1 },
+                                    focusRequester = sportsWrap.requester(1),
+                                    onFocusedChange = { sportsWrap.onFocusedChange(1, it) }
                                 )
                             }
                             LiveSection.BRAZIL -> AppText(

@@ -40,7 +40,6 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Forward10
-import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
@@ -94,7 +93,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.application.multiflix.core.database.IntroSegmentEntity
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -113,10 +111,6 @@ import com.application.multiflix.domain.model.PlaybackAction
 import com.application.multiflix.playback.EmbedExtraAction
 import com.application.multiflix.playback.EmbedState
 import com.application.multiflix.playback.EmbedTracks
-import com.application.multiflix.playback.buildIntroContentKey
-import com.application.multiflix.playback.buildManualIntroSegment
-import com.application.multiflix.playback.introSkipTargetMs
-import com.application.multiflix.playback.isIntroSegmentActive
 import com.application.multiflix.i18n.l
 import com.application.multiflix.playback.EMBED_WATCHDOG_MS
 import com.application.multiflix.playback.allowsAutoStartTap
@@ -154,6 +148,8 @@ import com.application.multiflix.ui.components.AppButton
 import com.application.multiflix.ui.components.AppText
 import com.application.multiflix.ui.components.ButtonStyle
 import com.application.multiflix.ui.components.FocusOnEnter
+import com.application.multiflix.ui.components.WrapRow
+import com.application.multiflix.ui.components.rememberHorizontalFocusWrap
 import com.application.multiflix.ui.theme.MultiFlixColors
 import com.application.multiflix.ui.theme.PillCorner
 import kotlinx.coroutines.CancellationException
@@ -322,7 +318,7 @@ fun InAppPlayerScreen(
     val playPauseFocus = remember { FocusRequester() }
     val overlayFocus = remember { FocusRequester() }
     val watchdogFocus = remember { FocusRequester() }
-    val skipFocus = remember { FocusRequester() }
+    val controlsWrap = rememberHorizontalFocusWrap()
     val focusManager = LocalFocusManager.current
 
     val activeLanguage = options.firstOrNull { it.id == activeLanguageId } ?: options.firstOrNull()
@@ -334,30 +330,6 @@ fun InAppPlayerScreen(
     val focusOnRoot = embedRunning ||
         (nativeActive && overlay == PlayerOverlay.NONE && !controlsVisible && mediaError == null && !ended)
 
-    // Skip Intro Phase 1: local segment (manual start/end) per movie/episode content key.
-    val introDao = remember(container) { container.database.introSegmentDao() }
-    val introContentKey = remember(currentAction.itemId, currentAction.seasonNumber, currentAction.episodeNumber, currentAction.pageUri) {
-        buildIntroContentKey(
-            currentAction.itemId,
-            currentAction.pageUri,
-            currentAction.seasonNumber,
-            currentAction.episodeNumber
-        )
-    }
-    var introSegment by remember { mutableStateOf<IntroSegmentEntity?>(null) }
-    var introMarkStart by remember { mutableStateOf<Double?>(null) }
-    var introHint by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(introContentKey) {
-        introSegment = runCatching { introDao.get(introContentKey) }.getOrNull()
-        introMarkStart = null
-    }
-    LaunchedEffect(introHint) {
-        if (introHint != null) {
-            delay(4000)
-            introHint = null
-        }
-    }
-
     val exoPlayer = remember(context) {
         ExoPlayer.Builder(context, buildMediaSourceFactory()).build().apply {
             setAudioAttributes(
@@ -368,79 +340,6 @@ fun InAppPlayerScreen(
                 true
             )
             setHandleAudioBecomingNoisy(true)
-        }
-    }
-
-    val introPosSeconds: Double = when {
-        isEmbed -> embedStatus?.positionSeconds ?: -1.0
-        nativeActive -> if (durationMs > 0L) positionMs / 1000.0 else -1.0
-        else -> -1.0
-    }
-    val introActive = isIntroSegmentActive(introSegment, introPosSeconds) &&
-        playback != null && !ended && overlay == PlayerOverlay.NONE && !seekActive
-
-    fun skipIntroSegment() {
-        val seg = introSegment ?: return
-        if (seg.endSeconds <= seg.startSeconds) return
-        if (isEmbed && embedRunning) {
-            session.seekEmbedTo(seg.endSeconds, resume = true)
-            embedSeekBadge = l("A saltar a abertura…", "Skipping intro…")
-            embedOsdVisible = true
-            embedOsdTick++
-            embedBarVisible = true
-            embedBarTick++
-            embedExtrasOpen = false
-            embedSeekClick = SeekClickState()
-            seekHoldDir = 0
-        } else if (nativeActive) {
-            val target = introSkipTargetMs(seg) ?: return
-            exoPlayer.seekTo(target)
-            positionMs = target
-            controlsVisible = true
-            interactionTick++
-        }
-        introHint = l("A saltar a abertura", "Skipping intro")
-    }
-
-    fun markIntroSegmentPoint() {
-        val pos = introPosSeconds
-        if (pos < 0.0) return
-        val pending = introMarkStart
-        if (pending == null) {
-            introMarkStart = pos
-            introHint = l("Início da abertura marcado: ", "Intro start marked: ") + formatClock((pos * 1000).toLong())
-            return
-        }
-        val entity = buildManualIntroSegment(
-            introContentKey,
-            pending,
-            pos,
-            System.currentTimeMillis()
-        )
-        if (entity == null) {
-            introHint = l("Muito curto — marque o fim mais tarde.", "Too short — mark the end later.")
-            return
-        }
-        introSegment = entity
-        introMarkStart = null
-        scope.launch { runCatching { introDao.upsert(entity) } }
-        introHint = l("Abertura guardada: ", "Intro saved: ") +
-            formatClock((entity.startSeconds * 1000).toLong()) + "–" +
-            formatClock((entity.endSeconds * 1000).toLong())
-    }
-
-    LaunchedEffect(introActive) {
-        if (!introActive) return@LaunchedEffect
-        if (isEmbed && embedRunning) {
-            embedOsdVisible = true
-            embedOsdTick++
-            embedBarVisible = true
-            embedBarTick++
-        } else if (nativeActive) {
-            controlsVisible = true
-            interactionTick++
-            delay(250)
-            runCatching { skipFocus.requestFocus() }
         }
     }
 
@@ -1568,21 +1467,18 @@ fun InAppPlayerScreen(
                         okKeyboardTick++
                     }
                     if (embedExtrasOpen) {
-                        val baseActions = embedExtraActions(embedTracks)
-                        val skipOffset = if (introActive) 1 else 0
-                        val markIndex = skipOffset
-                        val total = skipOffset + 1 + baseActions.size
+                        val actions = embedExtraActions(embedTracks)
                         return@onPreviewKeyEvent when (event.key) {
                             Key.DirectionLeft -> {
-                                if (!repeat && total > 0) {
-                                    embedExtrasIndex = (embedExtrasIndex - 1 + total) % total
+                                if (!repeat && actions.isNotEmpty()) {
+                                    embedExtrasIndex = (embedExtrasIndex - 1 + actions.size) % actions.size
                                     embedOsdTick++
                                 }
                                 true
                             }
                             Key.DirectionRight -> {
-                                if (!repeat && total > 0) {
-                                    embedExtrasIndex = (embedExtrasIndex + 1) % total
+                                if (!repeat && actions.isNotEmpty()) {
+                                    embedExtrasIndex = (embedExtrasIndex + 1) % actions.size
                                     embedOsdTick++
                                 }
                                 true
@@ -1598,23 +1494,14 @@ fun InAppPlayerScreen(
                             }
                             Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
                                 if (!repeat) {
-                                    val index = embedExtrasIndex.coerceIn(0, (total - 1).coerceAtLeast(0))
-                                    when {
-                                        introActive && index == 0 -> {
-                                            embedExtrasOpen = false
-                                            skipIntroSegment()
-                                        }
-                                        index == markIndex -> markIntroSegmentPoint()
-                                        else -> {
-                                            val action = baseActions.getOrNull(index - markIndex - 1)
-                                            if (action != null) {
-                                                openTrackPicker(action)
-                                            } else {
-                                                embedExtrasOpen = false
-                                                embedOsdVisible = true
-                                                embedOsdTick++
-                                            }
-                                        }
+                                    if (actions.isEmpty()) {
+                                        embedExtrasOpen = false
+                                        embedOsdVisible = true
+                                        embedOsdTick++
+                                        embedSeekBadge = null
+                                    } else {
+                                        val index = embedExtrasIndex.coerceIn(0, actions.lastIndex)
+                                        openTrackPicker(actions[index])
                                     }
                                 }
                                 true
@@ -1830,10 +1717,11 @@ fun InAppPlayerScreen(
                             textAlign = TextAlign.Center,
                             lineHeight = 19.sp
                         )
-                        Row(
+                        WrapRow(
+                            count = 3,
                             horizontalArrangement = Arrangement.spacedBy(9.dp),
                             verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        ) { wrap ->
                             AppButton(
                                 text = l("Tentar de novo", "Try again"),
                                 onClick = {
@@ -1843,14 +1731,23 @@ fun InAppPlayerScreen(
                                 },
                                 icon = Icons.Filled.Refresh,
                                 style = ButtonStyle.PRIMARY,
-                                focusRequester = overlayFocus
+                                focusRequester = wrap.requester(0, overlayFocus),
+                                onFocusedChange = { wrap.onFocusedChange(0, it) }
                             )
                             AppButton(
                                 text = l("Escolher outro canal", "Choose another channel"),
                                 onClick = { returnToPicker() },
-                                style = ButtonStyle.SECONDARY
+                                style = ButtonStyle.SECONDARY,
+                                focusRequester = wrap.requester(1),
+                                onFocusedChange = { wrap.onFocusedChange(1, it) }
                             )
-                            AppButton(text = l("Voltar", "Back"), onClick = onClose, style = ButtonStyle.SECONDARY)
+                            AppButton(
+                                text = l("Voltar", "Back"),
+                                onClick = onClose,
+                                style = ButtonStyle.SECONDARY,
+                                focusRequester = wrap.requester(2),
+                                onFocusedChange = { wrap.onFocusedChange(2, it) }
+                            )
                         }
                     }
                 }
@@ -1960,10 +1857,8 @@ fun InAppPlayerScreen(
                                 }
                                 Spacer(modifier = Modifier.weight(1f))
                                 AppText(
-                                    text = if (introActive) {
-                                        l("Baixo: opções · Pular abertura: Baixo + OK", "Down: options · Skip intro: Down + OK")
-                                    } else if (embedExtraActions(embedTracks).isEmpty()) {
-                                        l("Cima: barra de tempo · Baixo: opções · Segure OK: cursor", "Up: timeline · Down: options · Hold OK: cursor")
+                                    text = if (embedExtraActions(embedTracks).isEmpty()) {
+                                        l("Cima: barra de tempo · Segure OK: cursor", "Up: timeline · Hold OK: cursor")
                                     } else {
                                         l("Cima: barra de tempo · Baixo: opções · Segure OK: cursor", "Up: timeline · Down: options · Hold OK: cursor")
                                     },
@@ -1978,11 +1873,6 @@ fun InAppPlayerScreen(
                                 val activeText = embedTracks.text.firstOrNull { it.active }?.label
                                 val activeAudio = embedTracks.audio.firstOrNull { it.active }?.label
                                 val extraLabels = buildList {
-                                    if (introActive) add(l("Pular abertura", "Skip intro"))
-                                    add(
-                                        if (introMarkStart == null) l("Marcar intro: início", "Mark intro: start")
-                                        else l("Marcar intro: fim", "Mark intro: end")
-                                    )
                                     baseActions.forEach { action ->
                                         add(
                                             when (action) {
@@ -2174,10 +2064,11 @@ fun InAppPlayerScreen(
                                     textAlign = TextAlign.Center,
                                     lineHeight = 19.sp
                                 )
-                                Row(
+                                WrapRow(
+                                    count = 3,
                                     horizontalArrangement = Arrangement.spacedBy(9.dp),
                                     verticalAlignment = Alignment.CenterVertically
-                                ) {
+                                ) { wrap ->
                                     AppButton(
                                         text = l("Tentar de novo", "Try again"),
                                         onClick = {
@@ -2189,8 +2080,11 @@ fun InAppPlayerScreen(
                                         },
                                         icon = Icons.Filled.Refresh,
                                         style = ButtonStyle.PRIMARY,
-                                        focusRequester = watchdogFocus,
-                                        onFocusedChange = { watchdogHasFocus = it }
+                                        focusRequester = wrap.requester(0, watchdogFocus),
+                                        onFocusedChange = {
+                                            watchdogHasFocus = it
+                                            wrap.onFocusedChange(0, it)
+                                        }
                                     )
                                     AppButton(
                                         text = l("Escolher outro canal", "Choose another channel"),
@@ -2199,7 +2093,9 @@ fun InAppPlayerScreen(
                                             embedWatchdogDismissed = false
                                             returnToPicker()
                                         },
-                                        style = ButtonStyle.SECONDARY
+                                        style = ButtonStyle.SECONDARY,
+                                        focusRequester = wrap.requester(1),
+                                        onFocusedChange = { wrap.onFocusedChange(1, it) }
                                     )
                                     AppButton(
                                         text = l("Continuar esperando", "Keep waiting"),
@@ -2207,7 +2103,9 @@ fun InAppPlayerScreen(
                                             embedWatchdogVisible = false
                                             embedWatchdogDismissed = true
                                         },
-                                        style = ButtonStyle.SECONDARY
+                                        style = ButtonStyle.SECONDARY,
+                                        focusRequester = wrap.requester(2),
+                                        onFocusedChange = { wrap.onFocusedChange(2, it) }
                                     )
                                 }
                             }
@@ -2272,45 +2170,6 @@ fun InAppPlayerScreen(
                         CircularProgressIndicator(color = MultiFlixColors.Accent, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
                         AppText(text = l("Carregando o canal…", "Loading the channel…"), size = 12.sp, weight = FontWeight.SemiBold, color = Color.White)
                     }
-                }
-            }
-
-            if (introActive && embedRunning && embedKeyboardMode && !embedExtrasOpen && !seekActive) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 22.dp, end = 24.dp)
-                        .clip(PillCorner)
-                        .background(Color(0xD905070C))
-                        .border(1.dp, MultiFlixColors.Accent, PillCorner)
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                ) {
-                    AppText(
-                        text = l("Pular abertura · Baixo + OK", "Skip intro · Down + OK"),
-                        size = 12.sp,
-                        weight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                }
-            }
-
-            if (introHint != null && overlay == PlayerOverlay.NONE) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 24.dp)
-                        .clip(PillCorner)
-                        .background(Color(0xE605070C))
-                        .border(1.dp, MultiFlixColors.AccentWarm, PillCorner)
-                        .padding(horizontal = 18.dp, vertical = 9.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    AppText(
-                        text = introHint.orEmpty(),
-                        size = 13.sp,
-                        weight = FontWeight.Bold,
-                        color = Color.White
-                    )
                 }
             }
 
@@ -2470,6 +2329,9 @@ fun InAppPlayerScreen(
                         )
                     }
                     Row(
+                        modifier = Modifier.then(controlsWrap.wrapModifier(5) { idx ->
+                            idx != 3 || subtitlesAvailable
+                        }),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -2477,44 +2339,44 @@ fun InAppPlayerScreen(
                             icon = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                             label = if (isPlaying) l("Pausar", "Pause") else l("Continuar", "Resume"),
                             onClick = { togglePlayPause() },
-                            focusRequester = playPauseFocus,
-                            onFocused = { interactionTick++ }
+                            focusRequester = controlsWrap.requester(0, playPauseFocus),
+                            onFocused = {
+                                interactionTick++
+                                controlsWrap.onFocusedChange(0, true)
+                            }
                         )
                         PlayerCircleButton(
                             icon = Icons.Filled.Replay10,
                             label = "-10s",
                             onClick = { seekBy(-SEEK_STEP_MS) },
-                            onFocused = { interactionTick++ }
+                            focusRequester = controlsWrap.requester(1),
+                            onFocused = {
+                                interactionTick++
+                                controlsWrap.onFocusedChange(1, true)
+                            }
                         )
                         PlayerCircleButton(
                             icon = Icons.Filled.Forward10,
                             label = "+10s",
                             onClick = { seekBy(SEEK_STEP_MS) },
-                            onFocused = { interactionTick++ }
+                            focusRequester = controlsWrap.requester(2),
+                            onFocused = {
+                                interactionTick++
+                                controlsWrap.onFocusedChange(2, true)
+                            }
                         )
                         if (subtitlesAvailable) {
                             PlayerCircleButton(
                                 icon = Icons.Filled.Subtitles,
                                 label = l("Legendas", "Subtitles"),
                                 onClick = { overlay = PlayerOverlay.SUBTITLES },
-                                onFocused = { interactionTick++ }
+                                focusRequester = controlsWrap.requester(3),
+                                onFocused = {
+                                    interactionTick++
+                                    controlsWrap.onFocusedChange(3, true)
+                                }
                             )
                         }
-                        if (introActive) {
-                            PlayerCircleButton(
-                                icon = Icons.Filled.SkipNext,
-                                label = l("Pular abertura", "Skip intro"),
-                                onClick = { skipIntroSegment() },
-                                focusRequester = skipFocus,
-                                onFocused = { interactionTick++ }
-                            )
-                        }
-                        PlayerCircleButton(
-                            icon = Icons.Filled.Add,
-                            label = if (introMarkStart == null) l("Marcar intro", "Mark intro") else l("Marcar fim", "Mark end"),
-                            onClick = { markIntroSegmentPoint() },
-                            onFocused = { interactionTick++ }
-                        )
                         PlayerCircleButton(
                             icon = Icons.AutoMirrored.Filled.PlaylistPlay,
                             label = l("Canais e idiomas", "Channels and languages"),
@@ -2522,7 +2384,11 @@ fun InAppPlayerScreen(
                                 resolveError = null
                                 overlay = PlayerOverlay.PICKER
                             },
-                            onFocused = { interactionTick++ }
+                            focusRequester = controlsWrap.requester(4),
+                            onFocused = {
+                                interactionTick++
+                                controlsWrap.onFocusedChange(4, true)
+                            }
                         )
                     }
                 }
@@ -2662,16 +2528,18 @@ fun InAppPlayerScreen(
                             textAlign = TextAlign.Center,
                             lineHeight = 19.sp
                         )
-                        Row(
+                        WrapRow(
+                            count = 3,
                             horizontalArrangement = Arrangement.spacedBy(9.dp),
                             verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        ) { wrap ->
                             AppButton(
                                 text = l("Tentar de novo", "Try again"),
                                 onClick = { replay() },
                                 icon = Icons.Filled.Refresh,
                                 style = ButtonStyle.PRIMARY,
-                                focusRequester = overlayFocus
+                                focusRequester = wrap.requester(0, overlayFocus),
+                                onFocusedChange = { wrap.onFocusedChange(0, it) }
                             )
                             AppButton(
                                 text = l("Escolher outro canal", "Choose another channel"),
@@ -2679,12 +2547,16 @@ fun InAppPlayerScreen(
                                     resolveError = null
                                     overlay = PlayerOverlay.PICKER
                                 },
-                                style = ButtonStyle.SECONDARY
+                                style = ButtonStyle.SECONDARY,
+                                focusRequester = wrap.requester(1),
+                                onFocusedChange = { wrap.onFocusedChange(1, it) }
                             )
                             AppButton(
                                 text = l("Voltar", "Back"),
                                 onClick = onClose,
-                                style = ButtonStyle.SECONDARY
+                                style = ButtonStyle.SECONDARY,
+                                focusRequester = wrap.requester(2),
+                                onFocusedChange = { wrap.onFocusedChange(2, it) }
                             )
                         }
                     }
@@ -2854,21 +2726,25 @@ private fun EndedAutoPlayOverlay(
                     color = Color(0xFFE6EAF2),
                     maxLines = 1
                 )
-                Row(
+                WrapRow(
+                    count = 2,
                     horizontalArrangement = Arrangement.spacedBy(9.dp),
                     verticalAlignment = Alignment.CenterVertically
-                ) {
+                ) { wrap ->
                     AppButton(
                         text = l("Assistir agora", "Watch now"),
                         onClick = onPlayNow,
                         icon = Icons.Filled.PlayArrow,
                         style = ButtonStyle.PRIMARY,
-                        focusRequester = primaryFocus
+                        focusRequester = wrap.requester(0, primaryFocus),
+                        onFocusedChange = { wrap.onFocusedChange(0, it) }
                     )
                     AppButton(
                         text = l("Cancelar", "Cancel"),
                         onClick = onCancel,
-                        style = ButtonStyle.SECONDARY
+                        style = ButtonStyle.SECONDARY,
+                        focusRequester = wrap.requester(1),
+                        onFocusedChange = { wrap.onFocusedChange(1, it) }
                     )
                 }
             } else {
@@ -2896,26 +2772,32 @@ private fun EndedAutoPlayOverlay(
                         modifier = Modifier.size(20.dp)
                     )
                 }
-                Row(
+                WrapRow(
+                    count = 3,
                     horizontalArrangement = Arrangement.spacedBy(9.dp),
                     verticalAlignment = Alignment.CenterVertically
-                ) {
+                ) { wrap ->
                     AppButton(
                         text = l("Reproduzir de novo", "Play again"),
                         onClick = onReplay,
                         icon = Icons.Filled.Refresh,
                         style = ButtonStyle.PRIMARY,
-                        focusRequester = primaryFocus
+                        focusRequester = wrap.requester(0, primaryFocus),
+                        onFocusedChange = { wrap.onFocusedChange(0, it) }
                     )
                     AppButton(
                         text = l("Escolher outro canal", "Choose another channel"),
                         onClick = onChooseChannel,
-                        style = ButtonStyle.SECONDARY
+                        style = ButtonStyle.SECONDARY,
+                        focusRequester = wrap.requester(1),
+                        onFocusedChange = { wrap.onFocusedChange(1, it) }
                     )
                     AppButton(
                         text = l("Voltar", "Back"),
                         onClick = onClose,
-                        style = ButtonStyle.SECONDARY
+                        style = ButtonStyle.SECONDARY,
+                        focusRequester = wrap.requester(2),
+                        onFocusedChange = { wrap.onFocusedChange(2, it) }
                     )
                 }
             }
@@ -3012,15 +2894,25 @@ private fun PickerStage(
                             color = MultiFlixColors.TextSecondary,
                             lineHeight = 19.sp
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        WrapRow(
+                            count = 2,
+                            horizontalArrangement = Arrangement.spacedBy(9.dp)
+                        ) { wrap ->
                             AppButton(
                                 text = l("Tentar de novo", "Try again"),
                                 onClick = onRetry,
                                 icon = Icons.Filled.Refresh,
                                 style = ButtonStyle.PRIMARY,
-                                focusRequester = retryFocus
+                                focusRequester = wrap.requester(0, retryFocus),
+                                onFocusedChange = { wrap.onFocusedChange(0, it) }
                             )
-                            AppButton(text = l("Voltar", "Back"), onClick = onClose, style = ButtonStyle.SECONDARY)
+                            AppButton(
+                                text = l("Voltar", "Back"),
+                                onClick = onClose,
+                                style = ButtonStyle.SECONDARY,
+                                focusRequester = wrap.requester(1),
+                                onFocusedChange = { wrap.onFocusedChange(1, it) }
+                            )
                         }
                     }
                 }
@@ -3111,6 +3003,8 @@ private fun StreamPickerPanel(
     val language = activeLanguage ?: languages.firstOrNull()
     val requesters = remember(languages) { mutableMapOf<String, FocusRequester>() }
     fun requesterFor(channelId: String): FocusRequester = requesters.getOrPut(channelId) { FocusRequester() }
+    val tabWrap = rememberHorizontalFocusWrap()
+    val channelWrap = rememberHorizontalFocusWrap()
     val focusTarget = language?.channels?.firstOrNull { it.id == selectedChannelId }?.id
         ?: language?.channels?.firstOrNull()?.id
 
@@ -3122,37 +3016,49 @@ private fun StreamPickerPanel(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        val tabCount = if (languages.size > 1) languages.size else 1
         Row(
+            modifier = Modifier.then(tabWrap.wrapModifier(tabCount)),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             AppText(text = l("Idioma", "Language"), size = 12.sp, weight = FontWeight.Bold, color = MultiFlixColors.TextSecondary)
             if (languages.size > 1) {
-                languages.forEach { lang ->
+                languages.forEachIndexed { index, lang ->
                     PickerTab(
                         text = lang.label,
                         selected = lang.id == language?.id,
-                        onSelected = { onLanguageSelected(lang) }
+                        onSelected = { onLanguageSelected(lang) },
+                        focusRequester = tabWrap.requester(index),
+                        onFocusedChange = { tabWrap.onFocusedChange(index, it) }
                     )
                 }
             } else if (language != null) {
-                PickerTab(text = language.label, selected = true, onSelected = {})
+                PickerTab(
+                    text = language.label,
+                    selected = true,
+                    onSelected = {},
+                    focusRequester = tabWrap.requester(0),
+                    onFocusedChange = { tabWrap.onFocusedChange(0, it) }
+                )
             }
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             AppText(text = l("Canal", "Channel"), size = 12.sp, weight = FontWeight.Bold, color = MultiFlixColors.TextSecondary)
+            val channels = language?.channels.orEmpty()
             Row(
+                modifier = Modifier.then(channelWrap.wrapModifier(channels.size)),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val channels = language?.channels.orEmpty()
-                channels.forEach { channel ->
+                channels.forEachIndexed { index, channel ->
                     ChannelCard(
                         label = channel.label,
                         busy = busyLabel != null && busyLabel == channel.label,
                         waiting = busyLabel != null,
-                        focusRequester = requesterFor(channel.id),
+                        focusRequester = channelWrap.requester(index, requesterFor(channel.id)),
+                        onFocusedChange = { channelWrap.onFocusedChange(index, it) },
                         onClick = { if (language != null) onChannelSelected(language, channel) }
                     )
                 }
@@ -3194,7 +3100,9 @@ private fun StreamPickerPanel(
 private fun PickerTab(
     text: String,
     selected: Boolean,
-    onSelected: () -> Unit
+    onSelected: () -> Unit,
+    focusRequester: FocusRequester? = null,
+    onFocusedChange: ((Boolean) -> Unit)? = null
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = PillCorner
@@ -3210,7 +3118,11 @@ private fun PickerTab(
     }
     Box(
         modifier = Modifier
-            .onFocusChanged { focused = it.isFocused }
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .onFocusChanged {
+                focused = it.isFocused
+                onFocusedChange?.invoke(it.isFocused)
+            }
             .clip(shape)
             .background(background)
             .border(
@@ -3237,6 +3149,7 @@ private fun ChannelCard(
     busy: Boolean,
     waiting: Boolean,
     focusRequester: FocusRequester,
+    onFocusedChange: ((Boolean) -> Unit)? = null,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -3250,7 +3163,10 @@ private fun ChannelCard(
                 scaleY = scale
             }
             .focusRequester(focusRequester)
-            .onFocusChanged { focused = it.isFocused }
+            .onFocusChanged {
+                focused = it.isFocused
+                onFocusedChange?.invoke(it.isFocused)
+            }
             .clip(shape)
             .background(if (focused) MultiFlixColors.SurfaceHigher else MultiFlixColors.SurfaceHigh)
             .border(if (focused) 2.dp else 1.dp, if (focused) Color.White else MultiFlixColors.Outline, shape)

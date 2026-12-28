@@ -49,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -75,6 +76,7 @@ import com.application.multiflix.ui.catalog.CatalogScreen
 import com.application.multiflix.ui.catalog.CatalogSort
 import com.application.multiflix.ui.collections.CollectionsScreen
 import com.application.multiflix.ui.components.AppText
+import com.application.multiflix.ui.components.rememberHorizontalFocusWrap
 import com.application.multiflix.ui.components.ProvideVisibleOnlyBringIntoView
 import com.application.multiflix.ui.components.SnackbarMessage
 import com.application.multiflix.ui.details.DetailsScreen
@@ -204,9 +206,23 @@ fun MultiFlixRoot() {
     val language by container.preferences.appLanguage.collectAsState(initial = AppLanguage.PT)
     LaunchedEffect(language) { AppStrings.updateLanguage(language) }
     val updateState by container.appUpdater.state.collectAsState()
-    var dismissedUpdateCode by remember { mutableStateOf<Int?>(null) }
+    var mandatoryUpdate by remember { mutableStateOf<ReleaseInfo?>(null) }
     var changelogNote by remember { mutableStateOf<ReleaseNote?>(null) }
     val watchNextOpenId by container.watchNextOpenItemId.collectAsState()
+
+    // Keep the found update mandatory until the installer finishes, even when the
+    // background check changes state or playback temporarily hides the dialog.
+    LaunchedEffect(updateState) {
+        when (val s = updateState) {
+            is UpdateState.Available -> mandatoryUpdate = s.release
+            is UpdateState.Downloading -> mandatoryUpdate = s.release
+            is UpdateState.NeedsPermission -> mandatoryUpdate = s.release
+            is UpdateState.Installing -> mandatoryUpdate = s.release
+            is UpdateState.Error -> s.release?.let { mandatoryUpdate = it }
+            UpdateState.Idle -> mandatoryUpdate = null
+            else -> Unit
+        }
+    }
 
     // Small "what's new" popup once after the app updates to a new version.
     LaunchedEffect(Unit) {
@@ -515,25 +531,16 @@ fun MultiFlixRoot() {
                 }
             }
         }
+        val mandatoryRelease = mandatoryUpdate
         val noteToShow = changelogNote
-        if (noteToShow != null && !isFullscreen) {
+        if (noteToShow != null && !isFullscreen && mandatoryRelease == null) {
             ChangelogDialog(note = noteToShow, onDismiss = { changelogNote = null })
         }
-        val offered = updateState as? UpdateState.Available
-        if (offered != null &&
-            dismissedUpdateCode != offered.release.versionCode &&
-            stack.size == 1 &&
-            currentTab != NavTab.SETTINGS &&
-            !isFullscreen &&
-            resolvingPlatformTitle == null
-        ) {
-            UpdatePromptDialog(
-                release = offered.release,
-                onInstall = {
-                    dismissedUpdateCode = offered.release.versionCode
-                    container.appUpdater.downloadAndInstall()
-                },
-                onLater = { dismissedUpdateCode = offered.release.versionCode }
+        if (mandatoryRelease != null && !isFullscreen && resolvingPlatformTitle == null) {
+            MandatoryUpdateDialog(
+                release = mandatoryRelease,
+                state = updateState,
+                onInstall = { container.appUpdater.downloadAndInstall() }
             )
         }
     }
@@ -589,34 +596,85 @@ private fun ChangelogDialog(
 }
 
 @Composable
-private fun UpdatePromptDialog(
+private fun MandatoryUpdateDialog(
     release: ReleaseInfo,
-    onInstall: () -> Unit,
-    onLater: () -> Unit
+    state: UpdateState,
+    onInstall: () -> Unit
 ) {
     val installFocus = remember { FocusRequester() }
-    AppDialog(title = l("Nova versão disponível", "New version available"), onDismiss = onLater) {
+    val notes = remember(release) {
+        AppChangelog.noteFor(release.versionCode)?.items?.takeIf { it.isNotEmpty() } ?: release.notes
+    }
+    AppDialog(
+        title = l("Atualização obrigatória", "Required update"),
+        onDismiss = {},
+        dismissible = false
+    ) {
         AppText(
             text = l(
-                "MultiFlix ${release.versionName} (${release.versionCode}) está disponível. Deseja instalar agora?",
-                "MultiFlix ${release.versionName} (${release.versionCode}) is available. Do you want to install it now?"
+                "MultiFlix ${release.versionName} (${release.versionCode}) está disponível. Instale esta atualização para continuar.",
+                "MultiFlix ${release.versionName} (${release.versionCode}) is available. Install this update to continue."
             ),
             size = 13.sp,
             color = MultiFlixColors.TextSecondary,
             lineHeight = 19.sp
         )
+        if (notes.isNotEmpty()) {
+            AppText(
+                text = l("O que mudou nesta atualização:", "What changed in this update:"),
+                size = 13.sp,
+                color = MultiFlixColors.TextSecondary,
+                lineHeight = 19.sp
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                notes.forEach { item ->
+                    Row(
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AppText(text = "•", size = 14.sp, weight = FontWeight.Bold, color = MultiFlixColors.AccentWarm)
+                        AppText(
+                            text = l(item.pt, item.en),
+                            size = 13.sp,
+                            color = MultiFlixColors.TextPrimary,
+                            lineHeight = 19.sp
+                        )
+                    }
+                }
+            }
+        }
+        val status = when (state) {
+            is UpdateState.Downloading -> {
+                val pct = if (state.totalBytes > 0) (state.downloadedBytes * 100 / state.totalBytes).coerceIn(0, 100) else 0
+                l("Baixando ${release.versionName}… $pct%", "Downloading ${release.versionName}… $pct%")
+            }
+            is UpdateState.NeedsPermission ->
+                l("Permita instalar apps desconhecidos para este app e toque de novo em Continuar.", "Allow installing unknown apps for this app, then press Continue again.")
+            is UpdateState.Installing ->
+                l("Abrindo o instalador do Android para ${release.versionName}…", "Opening the Android installer for ${release.versionName}…")
+            is UpdateState.Error -> state.message
+            else -> null
+        }
+        if (status != null) {
+            AppText(
+                text = status,
+                size = 12.sp,
+                color = if (state is UpdateState.Error) MultiFlixColors.Error else MultiFlixColors.TextSecondary,
+                lineHeight = 18.sp
+            )
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.End)
         ) {
+            val label = when (state) {
+                is UpdateState.Error -> l("Tentar novamente", "Try again")
+                is UpdateState.NeedsPermission -> l("Continuar", "Continue")
+                else -> l("Instalar agora", "Install now")
+            }
             AppButton(
-                text = l("Depois", "Later"),
-                onClick = onLater,
-                style = ButtonStyle.SECONDARY
-            )
-            AppButton(
-                text = l("Instalar agora", "Install now"),
+                text = label,
                 onClick = onInstall,
                 style = ButtonStyle.PRIMARY,
                 focusRequester = installFocus
@@ -631,10 +689,12 @@ private fun TopBar(
     selectedTab: NavTab,
     onTabSelected: (NavTab) -> Unit
 ) {
+    val focusWrap = rememberHorizontalFocusWrap()
     Column(modifier = Modifier.fillMaxWidth().background(MultiFlixColors.BackgroundElevated)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(focusWrap.wrapModifier(NavTab.entries.size))
                 .height(62.dp)
                 .padding(horizontal = 18.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -665,11 +725,13 @@ private fun TopBar(
                     maxLines = 1
                 )
             }
-            NavTab.entries.forEach { tab ->
+            NavTab.entries.forEachIndexed { index, tab ->
                 NavTabItem(
                     label = navTabLabel(tab),
                     selected = tab == selectedTab,
-                    onClick = { onTabSelected(tab) }
+                    onClick = { onTabSelected(tab) },
+                    focusRequester = focusWrap.requester(index),
+                    onFocusedChange = { focusWrap.onFocusedChange(index, it) }
                 )
             }
         }
@@ -686,7 +748,9 @@ private fun TopBar(
 private fun NavTabItem(
     label: String,
     selected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    focusRequester: FocusRequester? = null,
+    onFocusedChange: ((Boolean) -> Unit)? = null
 ) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused) 1.05f else 1f, tween(120), label = "navTabScale")
@@ -711,7 +775,11 @@ private fun NavTabItem(
         Box(
             modifier = Modifier
                 .height(34.dp)
-                .onFocusChanged { focused = it.isFocused }
+                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                .onFocusChanged {
+                    focused = it.isFocused
+                    onFocusedChange?.invoke(it.isFocused)
+                }
                 .clip(shape)
                 .background(background)
                 .then(if (focused) Modifier.border(1.5.dp, Color.White, shape) else Modifier)

@@ -1,8 +1,10 @@
 package com.application.multiflix
 
 import com.application.multiflix.update.parseLatestRelease
+import com.application.multiflix.update.parseReleaseNotes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AppUpdaterTest {
@@ -64,6 +66,29 @@ class AppUpdaterTest {
         assertEquals("https://github.com/pagamim/multiflix-tv/releases/download/v1.2.7/multiflix-tv.apk", release?.apkUrl)
         assertEquals("b".repeat(64), release?.sha256)
         assertEquals(4_100_000L, release?.apkSize)
+    }
+
+    @Test
+    fun releaseNotesComeFromBodyBulletsAndIgnoreHeadingsAndSignature() {
+        val raw = """
+            {
+              "tag_name": "v1.2.9",
+              "body": "### Added\n- **Mandatory update popup:** checks every hour.\n  It waits until playback ends.\n- Horizontal menu focus wraps around.\n\n### Fixed\n- Small fix.\n\nAPK assinado da versão 1.2.9 (versionCode 10209). SHA-256: abc.",
+              "assets": [
+                {"name": "multiflix-tv.apk", "browser_download_url": "https://github.com/pagamim/multiflix-tv/releases/download/v1.2.9/multiflix-tv.apk", "size": 4100000}
+              ]
+            }
+        """.trimIndent()
+        val release = parseLatestRelease(raw)
+        assertEquals(10209, release?.versionCode)
+        val notes = release!!.notes.map { it.en }
+        assertEquals(3, notes.size)
+        assertEquals("Mandatory update popup: checks every hour. It waits until playback ends.", notes[0])
+        assertEquals("Horizontal menu focus wraps around.", notes[1])
+        assertEquals("Small fix.", notes[2])
+        assertTrue(release.notes.all { it.pt == it.en })
+        assertEquals(listOf("Plain note."), parseReleaseNotes("Plain note.").map { it.en })
+        assertTrue(parseReleaseNotes("APK assinado da versão 1.2.9.").isEmpty())
     }
 
     @Test

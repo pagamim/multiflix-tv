@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -41,6 +42,7 @@ import com.application.multiflix.ui.components.FocusOnEnter
 import com.application.multiflix.ui.components.LoadingState
 import com.application.multiflix.ui.components.PosterCard
 import com.application.multiflix.ui.components.SearchField
+import com.application.multiflix.ui.components.rememberHorizontalFocusWrap
 import com.application.multiflix.ui.components.SnackbarMessage
 import com.application.multiflix.ui.components.rememberGridKeyModifier
 import com.application.multiflix.ui.theme.MultiFlixColors
@@ -121,14 +123,18 @@ fun SearchScreen(
                     AppChip(text = l("Limpar", "Clear"), onClick = vm::clearQuery)
                 }
             }
+            val filterWrap = rememberHorizontalFocusWrap()
+            val hasClearHistory = service == null && state.history.isNotEmpty()
+            val filterCount = SearchFilter.entries.size + if (hasClearHistory) 1 else 0
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(filterWrap.wrapModifier(filterCount))
                     .padding(top = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                SearchFilter.entries.forEach { filter ->
+                SearchFilter.entries.forEachIndexed { index, filter ->
                     AppChip(
                         text = when (filter) {
                             SearchFilter.ALL -> l("Tudo", "All")
@@ -136,18 +142,29 @@ fun SearchScreen(
                             SearchFilter.SERIES -> l("Séries", "Series")
                         },
                         selected = state.filter == filter,
-                        onClick = { vm.setFilter(filter) }
+                        onClick = { vm.setFilter(filter) },
+                        focusRequester = filterWrap.requester(index),
+                        onFocusedChange = { filterWrap.onFocusedChange(index, it) }
                     )
                 }
                 Box(modifier = Modifier.weight(1f))
-                if (service == null && state.history.isNotEmpty()) {
-                    AppChip(text = l("Limpar histórico", "Clear history"), onClick = vm::clearHistory)
+                if (hasClearHistory) {
+                    val clearIndex = SearchFilter.entries.size
+                    AppChip(
+                        text = l("Limpar histórico", "Clear history"),
+                        onClick = vm::clearHistory,
+                        focusRequester = filterWrap.requester(clearIndex),
+                        onFocusedChange = { filterWrap.onFocusedChange(clearIndex, it) }
+                    )
                 }
             }
             // Service filter: lists only titles of the chosen streaming service.
+            val serviceWrap = rememberHorizontalFocusWrap()
+            val serviceCount = 1 + PlatformService.entries.size
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(serviceWrap.wrapModifier(serviceCount))
                     .padding(top = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -162,13 +179,18 @@ fun SearchScreen(
                 AppChip(
                     text = l("Todos", "All"),
                     selected = service == null,
-                    onClick = { vm.setService(null) }
+                    onClick = { vm.setService(null) },
+                    focusRequester = serviceWrap.requester(0),
+                    onFocusedChange = { serviceWrap.onFocusedChange(0, it) }
                 )
-                PlatformService.entries.forEach { item ->
+                PlatformService.entries.forEachIndexed { index, item ->
+                    val chipIndex = index + 1
                     AppChip(
                         text = item.label,
                         selected = service == item,
-                        onClick = { vm.setService(item) }
+                        onClick = { vm.setService(item) },
+                        focusRequester = serviceWrap.requester(chipIndex),
+                        onFocusedChange = { serviceWrap.onFocusedChange(chipIndex, it) }
                     )
                 }
             }
@@ -234,13 +256,22 @@ fun SearchScreen(
                                         color = MultiFlixColors.TextSecondary,
                                         maxLines = 1
                                     )
+                                    val historyListState = rememberLazyListState()
+                                    val historyWrap = rememberHorizontalFocusWrap(historyListState)
                                     LazyRow(
-                                        state = rememberLazyListState(),
-                                        modifier = Modifier.padding(top = 8.dp),
+                                        state = historyListState,
+                                        modifier = Modifier
+                                            .padding(top = 8.dp)
+                                            .then(historyWrap.wrapModifier(state.history.size)),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        items(state.history, key = { it }) { query ->
-                                            AppChip(text = query, onClick = { vm.onHistorySelected(query) })
+                                        itemsIndexed(state.history, key = { _, query -> query }) { index, query ->
+                                            AppChip(
+                                                text = query,
+                                                onClick = { vm.onHistorySelected(query) },
+                                                focusRequester = historyWrap.requester(index),
+                                                onFocusedChange = { historyWrap.onFocusedChange(index, it) }
+                                            )
                                         }
                                     }
                                     AppText(
