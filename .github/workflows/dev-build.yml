@@ -5,6 +5,15 @@ on:
     branches:
       - dev
   workflow_dispatch:
+    inputs:
+      version_code:
+        description: "Optional versionCode override for test builds"
+        required: false
+        type: string
+      version_name:
+        description: "Optional versionName override for test builds"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -49,7 +58,16 @@ jobs:
         run: ./gradlew :app:testDebugUnitTest --no-daemon
 
       - name: Build dev APK (release signed, dev applicationId)
-        run: ./gradlew :app:assembleRelease --no-daemon
+        run: |
+          set -euo pipefail
+          ARGS=()
+          if [ -n "${{ inputs.version_code }}" ]; then
+            ARGS+=("-Pmultiflix.versionCode=${{ inputs.version_code }}")
+          fi
+          if [ -n "${{ inputs.version_name }}" ]; then
+            ARGS+=("-Pmultiflix.versionName=${{ inputs.version_name }}")
+          fi
+          ./gradlew :app:assembleRelease --no-daemon "${ARGS[@]}"
 
       - name: Upload dev APK
         uses: actions/upload-artifact@v4
