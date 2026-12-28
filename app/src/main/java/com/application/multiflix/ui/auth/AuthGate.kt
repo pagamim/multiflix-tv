@@ -52,6 +52,7 @@ import com.application.multiflix.ui.components.AppText
 import com.application.multiflix.ui.components.AppTextField
 import com.application.multiflix.ui.components.ButtonStyle
 import com.application.multiflix.ui.components.FocusOnEnter
+import com.application.multiflix.ui.components.WrapRow
 import com.application.multiflix.ui.theme.MultiFlixColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -102,15 +103,29 @@ fun AuthGate() {
     var settingsOpenRequest by remember { mutableStateOf(0) }
     var isPlayingFullscreen by remember { mutableStateOf(false) }
     var trialPopupEmail by remember { mutableStateOf<String?>(null) }
-    var warningDismissedAtMs by remember { mutableStateOf(0L) }
+    var warningDismissed by remember { mutableStateOf(false) }
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
 
-    // Minute ticker for the 24 h subscription-expiry warning and idle re-arm.
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(60_000L)
-            nowMs = System.currentTimeMillis()
-        }
+    val entitlement = ready?.entitlement
+
+    // Wake the warning exactly when the paid subscription enters the final 24 hours.
+    LaunchedEffect(entitlement?.subscriptionActive, entitlement?.subscriptionExpiresAtMs, warningDismissed) {
+        nowMs = System.currentTimeMillis()
+        val expiresAt = entitlement?.subscriptionExpiresAtMs
+        if (entitlement?.subscriptionActive != true || expiresAt == null || warningDismissed) return@LaunchedEffect
+        val waitMs = expiresAt - SubscriptionAlerts.WARNING_WINDOW_MS - System.currentTimeMillis()
+        if (waitMs > 0L) delay(waitMs)
+        nowMs = System.currentTimeMillis()
+    }
+
+    // A new subscription expiry starts with a fresh warning; dismissals last for the session.
+    LaunchedEffect(ready?.loggedIn, entitlement?.subscriptionExpiresAtMs) {
+        warningDismissed = false
+    }
+
+    // Returning from playback (or closing an overlay) evaluates the warning immediately.
+    LaunchedEffect(isPlayingFullscreen, routes.size) {
+        if (!isPlayingFullscreen && routes.isEmpty()) nowMs = System.currentTimeMillis()
     }
 
     // One-time free-trial popup on first sign-in per account on this device.
@@ -125,14 +140,13 @@ fun AuthGate() {
         }
     }
 
-    val entitlement = ready?.entitlement
     val showSubscriptionWarning = ready?.loggedIn == true &&
         routes.isEmpty() && !isPlayingFullscreen &&
         SubscriptionAlerts.shouldShowWarning(
             active = entitlement?.subscriptionActive == true,
             expiresAtMs = entitlement?.subscriptionExpiresAtMs,
             nowMs = nowMs,
-            dismissedAtMs = warningDismissedAtMs
+            dismissed = warningDismissed
         )
 
     Box(modifier = Modifier.fillMaxSize().background(MultiFlixColors.Background)) {
@@ -215,7 +229,7 @@ fun AuthGate() {
                 val remaining = AuthTime.formatRemaining(((expiryMs - nowMs) / 1000L).coerceAtLeast(0L))
                 AppDialog(
                     title = l("Subscrição perto de terminar", "Subscription ending soon"),
-                    onDismiss = { warningDismissedAtMs = nowMs }
+                    onDismiss = { warningDismissed = true }
                 ) {
                     AppText(
                         text = l(
@@ -226,19 +240,23 @@ fun AuthGate() {
                         color = MultiFlixColors.TextSecondary,
                         lineHeight = 19.sp
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    WrapRow(count = 2, horizontalArrangement = Arrangement.spacedBy(10.dp)) { wrap ->
                         AppButton(
                             text = l("Ver subscrição", "View subscription"),
                             onClick = {
-                                warningDismissedAtMs = nowMs
+                                warningDismissed = true
                                 settingsOpenRequest += 1
                             },
-                            style = ButtonStyle.PRIMARY
+                            style = ButtonStyle.PRIMARY,
+                            focusRequester = wrap.requester(0),
+                            onFocusedChange = { wrap.onFocusedChange(0, it) }
                         )
                         AppButton(
                             text = l("Depois", "Later"),
-                            onClick = { warningDismissedAtMs = nowMs },
-                            style = ButtonStyle.SECONDARY
+                            onClick = { warningDismissed = true },
+                            style = ButtonStyle.SECONDARY,
+                            focusRequester = wrap.requester(1),
+                            onFocusedChange = { wrap.onFocusedChange(1, it) }
                         )
                     }
                 }
@@ -252,10 +270,9 @@ private fun accountLabel(state: AuthState.Ready): String {
     val email = state.email
     return when {
         e.isAdmin -> "Admin" + (email?.let { " · $it" } ?: "")
-        email != null && e.subscriptionActive -> email
-        email != null -> "${AuthTime.formatRemaining(e.remainingTrialSeconds)} · $email"
+        email != null -> email
         e.subscriptionActive -> l("Premium", "Premium")
-        else -> l("Grátis ", "Free ") + AuthTime.formatRemaining(e.remainingTrialSeconds)
+        else -> l("Grátis", "Free")
     }
 }
 
@@ -352,16 +369,28 @@ private fun AccessScreen(
                 }
                 AppText(
                     text = l(
-                        "Pagamentos ainda não estão disponíveis nesta versão de desenvolvimento. A subscrição é ativada manualmente pela administração.",
-                        "Payments are not available yet in this development build. Subscriptions are activated manually by admin."
+                        "Pagamentos ainda não estão disponíveis nesta versão de desenvolvimento.",
+                        "Payments are not available yet in this development build."
                     ),
                     size = 12.sp,
                     color = MultiFlixColors.Warning,
                     lineHeight = 18.sp
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    AppButton(text = l("Atualizar estado", "Refresh status"), onClick = onRefresh, style = ButtonStyle.SECONDARY)
-                    AppButton(text = l("Sair", "Sign out"), onClick = { scope.launch { onLogout() } }, style = ButtonStyle.DANGER)
+                WrapRow(count = 2, horizontalArrangement = Arrangement.spacedBy(10.dp)) { wrap ->
+                    AppButton(
+                        text = l("Atualizar estado", "Refresh status"),
+                        onClick = onRefresh,
+                        style = ButtonStyle.SECONDARY,
+                        focusRequester = wrap.requester(0),
+                        onFocusedChange = { wrap.onFocusedChange(0, it) }
+                    )
+                    AppButton(
+                        text = l("Sair", "Sign out"),
+                        onClick = { scope.launch { onLogout() } },
+                        style = ButtonStyle.DANGER,
+                        focusRequester = wrap.requester(1),
+                        onFocusedChange = { wrap.onFocusedChange(1, it) }
+                    )
                 }
             } else {
                 AppText(
@@ -373,10 +402,28 @@ private fun AccessScreen(
                     weight = FontWeight.SemiBold,
                     lineHeight = 20.sp
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    AppButton(text = l("Entrar", "Sign in"), onClick = onLogin, style = ButtonStyle.PRIMARY, focusRequester = firstFocus)
-                    AppButton(text = l("Criar conta", "Create account"), onClick = onRegister, style = ButtonStyle.SECONDARY)
-                    AppButton(text = l("Atualizar", "Refresh"), onClick = onRefresh, style = ButtonStyle.GHOST)
+                WrapRow(count = 3, horizontalArrangement = Arrangement.spacedBy(10.dp)) { wrap ->
+                    AppButton(
+                        text = l("Entrar", "Sign in"),
+                        onClick = onLogin,
+                        style = ButtonStyle.PRIMARY,
+                        focusRequester = wrap.requester(0, firstFocus),
+                        onFocusedChange = { wrap.onFocusedChange(0, it) }
+                    )
+                    AppButton(
+                        text = l("Criar conta", "Create account"),
+                        onClick = onRegister,
+                        style = ButtonStyle.SECONDARY,
+                        focusRequester = wrap.requester(1),
+                        onFocusedChange = { wrap.onFocusedChange(1, it) }
+                    )
+                    AppButton(
+                        text = l("Atualizar", "Refresh"),
+                        onClick = onRefresh,
+                        style = ButtonStyle.GHOST,
+                        focusRequester = wrap.requester(2),
+                        onFocusedChange = { wrap.onFocusedChange(2, it) }
+                    )
                 }
             }
             state.notice?.let { notice ->
@@ -434,7 +481,7 @@ private fun AccountScreen(onBack: () -> Unit, onOpen: (AuthRoute) -> Unit, onDon
     if (ready?.loggedIn == true) {
         AppText(text = ready.email ?: "", size = 14.sp, weight = FontWeight.SemiBold)
         StatusLines(e)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        WrapRow(count = 2, horizontalArrangement = Arrangement.spacedBy(10.dp)) { wrap ->
             AppButton(
                 text = l("Sair", "Sign out"),
                 onClick = {
@@ -447,17 +494,42 @@ private fun AccountScreen(onBack: () -> Unit, onOpen: (AuthRoute) -> Unit, onDon
                 },
                 style = ButtonStyle.DANGER,
                 enabled = !busy,
-                focusRequester = closeFocus
+                focusRequester = wrap.requester(0, closeFocus),
+                onFocusedChange = { wrap.onFocusedChange(0, it) }
             )
-            AppButton(text = l("Fechar", "Close"), onClick = onBack, style = ButtonStyle.SECONDARY)
+            AppButton(
+                text = l("Fechar", "Close"),
+                onClick = onBack,
+                style = ButtonStyle.SECONDARY,
+                focusRequester = wrap.requester(1),
+                onFocusedChange = { wrap.onFocusedChange(1, it) }
+            )
         }
     } else {
         AppText(text = l("Sem sessão iniciada (a usar as 24 horas grátis).", "Not signed in (using the 24 free hours)."), size = 13.sp, color = MultiFlixColors.TextSecondary)
         StatusLines(e)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AppButton(text = l("Entrar", "Sign in"), onClick = { onOpen(AuthRoute.Login) }, style = ButtonStyle.PRIMARY, focusRequester = closeFocus)
-            AppButton(text = l("Criar conta", "Create account"), onClick = { onOpen(AuthRoute.Register) }, style = ButtonStyle.SECONDARY)
-            AppButton(text = l("Fechar", "Close"), onClick = onBack, style = ButtonStyle.GHOST)
+        WrapRow(count = 3, horizontalArrangement = Arrangement.spacedBy(10.dp)) { wrap ->
+            AppButton(
+                text = l("Entrar", "Sign in"),
+                onClick = { onOpen(AuthRoute.Login) },
+                style = ButtonStyle.PRIMARY,
+                focusRequester = wrap.requester(0, closeFocus),
+                onFocusedChange = { wrap.onFocusedChange(0, it) }
+            )
+            AppButton(
+                text = l("Criar conta", "Create account"),
+                onClick = { onOpen(AuthRoute.Register) },
+                style = ButtonStyle.SECONDARY,
+                focusRequester = wrap.requester(1),
+                onFocusedChange = { wrap.onFocusedChange(1, it) }
+            )
+            AppButton(
+                text = l("Fechar", "Close"),
+                onClick = onBack,
+                style = ButtonStyle.GHOST,
+                focusRequester = wrap.requester(2),
+                onFocusedChange = { wrap.onFocusedChange(2, it) }
+            )
         }
     }
     FocusOnEnter(closeFocus, delayMs = 150)
@@ -519,7 +591,7 @@ private fun LoginScreen(onBack: () -> Unit, onOpen: (AuthRoute) -> Unit, onDone:
         }
     })
     error?.let { AppText(text = it, size = 12.sp, color = MultiFlixColors.Error) }
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    WrapRow(count = 4, horizontalArrangement = Arrangement.spacedBy(10.dp)) { wrap ->
         AppButton(
             text = if (busy) l("A entrar…", "Signing in…") else l("Entrar", "Sign in"),
             onClick = {
@@ -535,11 +607,34 @@ private fun LoginScreen(onBack: () -> Unit, onOpen: (AuthRoute) -> Unit, onDone:
                 }
             },
             style = ButtonStyle.PRIMARY,
-            enabled = !busy
+            enabled = !busy,
+            focusRequester = wrap.requester(0),
+            onFocusedChange = { wrap.onFocusedChange(0, it) }
         )
-        AppButton(text = l("Esqueci a senha", "Forgot password"), onClick = { onOpen(AuthRoute.Forgot) }, style = ButtonStyle.SECONDARY, enabled = !busy)
-        AppButton(text = l("Criar conta", "Create account"), onClick = { onOpen(AuthRoute.Register) }, style = ButtonStyle.GHOST, enabled = !busy)
-        AppButton(text = l("Voltar", "Back"), onClick = onBack, style = ButtonStyle.GHOST, enabled = !busy)
+        AppButton(
+            text = l("Esqueci a senha", "Forgot password"),
+            onClick = { onOpen(AuthRoute.Forgot) },
+            style = ButtonStyle.SECONDARY,
+            enabled = !busy,
+            focusRequester = wrap.requester(1),
+            onFocusedChange = { wrap.onFocusedChange(1, it) }
+        )
+        AppButton(
+            text = l("Criar conta", "Create account"),
+            onClick = { onOpen(AuthRoute.Register) },
+            style = ButtonStyle.GHOST,
+            enabled = !busy,
+            focusRequester = wrap.requester(2),
+            onFocusedChange = { wrap.onFocusedChange(2, it) }
+        )
+        AppButton(
+            text = l("Voltar", "Back"),
+            onClick = onBack,
+            style = ButtonStyle.GHOST,
+            enabled = !busy,
+            focusRequester = wrap.requester(3),
+            onFocusedChange = { wrap.onFocusedChange(3, it) }
+        )
     }
     if (BuildConfig.DEV_BUILD) {
         Row(
@@ -611,10 +706,31 @@ private fun RegisterScreen(onBack: () -> Unit, onOpen: (AuthRoute) -> Unit, onDo
     AppTextField(value = password, onValueChange = { password = it }, placeholder = l("Palavra-passe (mín. 6)", "Password (min. 6)"), modifier = Modifier.fillMaxWidth(), visualTransformation = PasswordVisualTransformation())
     AppTextField(value = confirm, onValueChange = { confirm = it }, placeholder = l("Repetir palavra-passe", "Repeat password"), modifier = Modifier.fillMaxWidth(), visualTransformation = PasswordVisualTransformation(), onImeAction = { submit() })
     error?.let { AppText(text = it, size = 12.sp, color = MultiFlixColors.Error) }
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        AppButton(text = if (busy) l("A criar…", "Creating…") else l("Criar conta", "Create account"), onClick = { submit() }, style = ButtonStyle.PRIMARY, enabled = !busy)
-        AppButton(text = l("Já tenho conta", "I have an account"), onClick = { onOpen(AuthRoute.Login) }, style = ButtonStyle.SECONDARY, enabled = !busy)
-        AppButton(text = l("Voltar", "Back"), onClick = onBack, style = ButtonStyle.GHOST, enabled = !busy)
+    WrapRow(count = 3, horizontalArrangement = Arrangement.spacedBy(10.dp)) { wrap ->
+        AppButton(
+            text = if (busy) l("A criar…", "Creating…") else l("Criar conta", "Create account"),
+            onClick = { submit() },
+            style = ButtonStyle.PRIMARY,
+            enabled = !busy,
+            focusRequester = wrap.requester(0),
+            onFocusedChange = { wrap.onFocusedChange(0, it) }
+        )
+        AppButton(
+            text = l("Já tenho conta", "I have an account"),
+            onClick = { onOpen(AuthRoute.Login) },
+            style = ButtonStyle.SECONDARY,
+            enabled = !busy,
+            focusRequester = wrap.requester(1),
+            onFocusedChange = { wrap.onFocusedChange(1, it) }
+        )
+        AppButton(
+            text = l("Voltar", "Back"),
+            onClick = onBack,
+            style = ButtonStyle.GHOST,
+            enabled = !busy,
+            focusRequester = wrap.requester(2),
+            onFocusedChange = { wrap.onFocusedChange(2, it) }
+        )
     }
     FocusOnEnter(firstFocus, delayMs = 150)
 }
@@ -648,8 +764,15 @@ private fun VerifyScreen(email: String, onBack: () -> Unit, onDone: () -> Unit) 
     )
     AppTextField(value = code, onValueChange = { code = it.filter { ch -> ch.isDigit() }.take(10) }, placeholder = "000000", modifier = Modifier.fillMaxWidth(), focusRequester = firstFocus, onImeAction = { submit() })
     message?.let { AppText(text = it, size = 12.sp, color = MultiFlixColors.Error) }
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        AppButton(text = if (busy) l("A confirmar…", "Confirming…") else l("Confirmar", "Confirm"), onClick = { submit() }, style = ButtonStyle.PRIMARY, enabled = !busy)
+    WrapRow(count = 3, horizontalArrangement = Arrangement.spacedBy(10.dp)) { wrap ->
+        AppButton(
+            text = if (busy) l("A confirmar…", "Confirming…") else l("Confirmar", "Confirm"),
+            onClick = { submit() },
+            style = ButtonStyle.PRIMARY,
+            enabled = !busy,
+            focusRequester = wrap.requester(0),
+            onFocusedChange = { wrap.onFocusedChange(0, it) }
+        )
         AppButton(
             text = l("Reenviar código", "Resend code"),
             onClick = {
@@ -666,9 +789,18 @@ private fun VerifyScreen(email: String, onBack: () -> Unit, onDone: () -> Unit) 
                 }
             },
             style = ButtonStyle.SECONDARY,
-            enabled = !busy
+            enabled = !busy,
+            focusRequester = wrap.requester(1),
+            onFocusedChange = { wrap.onFocusedChange(1, it) }
         )
-        AppButton(text = l("Voltar", "Back"), onClick = onBack, style = ButtonStyle.GHOST, enabled = !busy)
+        AppButton(
+            text = l("Voltar", "Back"),
+            onClick = onBack,
+            style = ButtonStyle.GHOST,
+            enabled = !busy,
+            focusRequester = wrap.requester(2),
+            onFocusedChange = { wrap.onFocusedChange(2, it) }
+        )
     }
     FocusOnEnter(firstFocus, delayMs = 150)
 }
@@ -701,9 +833,23 @@ private fun ForgotScreen(onBack: () -> Unit, onOpen: (AuthRoute) -> Unit) {
     )
     AppTextField(value = email, onValueChange = { email = it }, placeholder = l("E-mail", "Email"), modifier = Modifier.fillMaxWidth(), focusRequester = firstFocus, onImeAction = { submit() })
     error?.let { AppText(text = it, size = 12.sp, color = MultiFlixColors.Error) }
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        AppButton(text = if (busy) l("A enviar…", "Sending…") else l("Enviar código", "Send code"), onClick = { submit() }, style = ButtonStyle.PRIMARY, enabled = !busy)
-        AppButton(text = l("Voltar", "Back"), onClick = onBack, style = ButtonStyle.SECONDARY, enabled = !busy)
+    WrapRow(count = 2, horizontalArrangement = Arrangement.spacedBy(10.dp)) { wrap ->
+        AppButton(
+            text = if (busy) l("A enviar…", "Sending…") else l("Enviar código", "Send code"),
+            onClick = { submit() },
+            style = ButtonStyle.PRIMARY,
+            enabled = !busy,
+            focusRequester = wrap.requester(0),
+            onFocusedChange = { wrap.onFocusedChange(0, it) }
+        )
+        AppButton(
+            text = l("Voltar", "Back"),
+            onClick = onBack,
+            style = ButtonStyle.SECONDARY,
+            enabled = !busy,
+            focusRequester = wrap.requester(1),
+            onFocusedChange = { wrap.onFocusedChange(1, it) }
+        )
     }
     FocusOnEnter(firstFocus, delayMs = 150)
 }
@@ -744,9 +890,23 @@ private fun ResetScreen(email: String, onBack: () -> Unit, onDone: () -> Unit) {
     AppTextField(value = password, onValueChange = { password = it }, placeholder = l("Nova palavra-passe (mín. 6)", "New password (min. 6)"), modifier = Modifier.fillMaxWidth(), visualTransformation = PasswordVisualTransformation())
     AppTextField(value = confirm, onValueChange = { confirm = it }, placeholder = l("Repetir palavra-passe", "Repeat password"), modifier = Modifier.fillMaxWidth(), visualTransformation = PasswordVisualTransformation(), onImeAction = { submit() })
     message?.let { AppText(text = it, size = 12.sp, color = MultiFlixColors.Error) }
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        AppButton(text = if (busy) l("A guardar…", "Saving…") else l("Guardar", "Save"), onClick = { submit() }, style = ButtonStyle.PRIMARY, enabled = !busy)
-        AppButton(text = l("Voltar", "Back"), onClick = onBack, style = ButtonStyle.GHOST, enabled = !busy)
+    WrapRow(count = 2, horizontalArrangement = Arrangement.spacedBy(10.dp)) { wrap ->
+        AppButton(
+            text = if (busy) l("A guardar…", "Saving…") else l("Guardar", "Save"),
+            onClick = { submit() },
+            style = ButtonStyle.PRIMARY,
+            enabled = !busy,
+            focusRequester = wrap.requester(0),
+            onFocusedChange = { wrap.onFocusedChange(0, it) }
+        )
+        AppButton(
+            text = l("Voltar", "Back"),
+            onClick = onBack,
+            style = ButtonStyle.GHOST,
+            enabled = !busy,
+            focusRequester = wrap.requester(1),
+            onFocusedChange = { wrap.onFocusedChange(1, it) }
+        )
     }
     FocusOnEnter(firstFocus, delayMs = 150)
 }

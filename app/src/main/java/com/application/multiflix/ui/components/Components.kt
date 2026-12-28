@@ -220,7 +220,8 @@ fun AppIconButton(
     style: ButtonStyle = ButtonStyle.GHOST,
     enabled: Boolean = true,
     focusRequester: FocusRequester? = null,
-    size: Dp = 42.dp
+    size: Dp = 42.dp,
+    onFocusedChange: ((Boolean) -> Unit)? = null
 ) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused) 1.08f else 1f, tween(140), label = "iconButtonScale")
@@ -242,7 +243,10 @@ fun AppIconButton(
                 scaleY = scale
             }
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .onFocusChanged { focused = it.isFocused && enabled }
+            .onFocusChanged {
+                focused = it.isFocused && enabled
+                onFocusedChange?.invoke(it.isFocused && enabled)
+            }
             .clip(CircleShape)
             .background(if (enabled) container else MultiFlixColors.Surface.copy(alpha = 0.4f))
             .border(if (focused) 2.dp else 1.dp, if (focused) Color.White else MultiFlixColors.Outline.copy(alpha = 0.7f), CircleShape)
@@ -271,7 +275,8 @@ fun AppChip(
     modifier: Modifier = Modifier,
     selected: Boolean = false,
     focusRequester: FocusRequester? = null,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    onFocusedChange: ((Boolean) -> Unit)? = null
 ) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused) 1.05f else 1f, tween(130), label = "chipScale")
@@ -298,7 +303,10 @@ fun AppChip(
                 scaleY = scale
             }
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .onFocusChanged { focused = it.isFocused && enabled }
+            .onFocusChanged {
+                focused = it.isFocused && enabled
+                onFocusedChange?.invoke(it.isFocused && enabled)
+            }
             .clip(shape)
             .background(if (enabled) background else MultiFlixColors.Surface.copy(alpha = 0.4f))
             .border(if (focused) 2.dp else 1.dp, borderColor, shape)

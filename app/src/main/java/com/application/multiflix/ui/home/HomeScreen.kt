@@ -82,7 +82,9 @@ import com.application.multiflix.ui.components.AppButton
 import com.application.multiflix.ui.components.AppIconButton
 import com.application.multiflix.ui.components.AppText
 import com.application.multiflix.ui.components.ButtonStyle
+import com.application.multiflix.ui.components.HorizontalFocusWrapState
 import com.application.multiflix.ui.components.LoadingState
+import com.application.multiflix.ui.components.rememberHorizontalFocusWrap
 import com.application.multiflix.ui.components.PosterCard
 import com.application.multiflix.ui.components.PosterPlaceholder
 import com.application.multiflix.ui.components.RatingPill
@@ -103,7 +105,8 @@ fun HomeScreen(
     val listState = rememberLazyListState()
 
     val requesters = remember { mutableMapOf<String, FocusRequester>() }
-    val heroFocus = requesters.getOrPut("hero:assistir") { FocusRequester() }
+    val heroFocusWrap = rememberHorizontalFocusWrap()
+    val heroFocus = heroFocusWrap.requester(0)
     var lastFocusedId by rememberSaveable { mutableStateOf<String?>("hero:assistir") }
     var didRestoreFocus by remember { mutableStateOf(false) }
     var heroIndex by rememberSaveable { mutableStateOf(0) }
@@ -138,6 +141,7 @@ fun HomeScreen(
                     heroIndex = heroIndex,
                     onHeroIndexChange = { heroIndex = it },
                     playFocus = heroFocus,
+                    heroFocusWrap = heroFocusWrap,
                     onPlayItem = { item ->
                         vm.recordOpened(item)
                         onPlayItem(item)
@@ -180,6 +184,7 @@ private fun HeroSection(
     heroIndex: Int,
     onHeroIndexChange: (Int) -> Unit,
     playFocus: FocusRequester,
+    heroFocusWrap: HorizontalFocusWrapState,
     onPlayItem: (MediaItem) -> Unit,
     onItemClick: (MediaItem) -> Unit,
     onToggleList: (MediaItem) -> Unit,
@@ -254,6 +259,7 @@ private fun HeroSection(
                     count = state.featured.size,
                     onHeroIndexChange = onHeroIndexChange,
                     playFocus = playFocus,
+                    heroFocusWrap = heroFocusWrap,
                     onPlayItem = onPlayItem,
                     onItemClick = onItemClick,
                     onToggleList = onToggleList
@@ -270,6 +276,7 @@ private fun HeroSlide(
     count: Int,
     onHeroIndexChange: (Int) -> Unit,
     playFocus: FocusRequester,
+    heroFocusWrap: HorizontalFocusWrapState,
     onPlayItem: (MediaItem) -> Unit,
     onItemClick: (MediaItem) -> Unit,
     onToggleList: (MediaItem) -> Unit
@@ -356,25 +363,33 @@ private fun HeroSlide(
                 )
             }
             Spacer(Modifier.height(4.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            Row(
+                modifier = Modifier.then(heroFocusWrap.wrapModifier(if (count > 1) 5 else 3)),
+                horizontalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
                 AppButton(
                     text = l("Assistir", "Watch"),
                     onClick = { onPlayItem(item) },
                     icon = Icons.Filled.PlayArrow,
                     style = ButtonStyle.PRIMARY,
-                    focusRequester = playFocus
+                    focusRequester = playFocus,
+                    onFocusedChange = { heroFocusWrap.onFocusedChange(0, it) }
                 )
                 AppButton(
                     text = l("Detalhes", "Details"),
                     onClick = { onItemClick(item) },
                     icon = Icons.Filled.Info,
-                    style = ButtonStyle.SECONDARY
+                    style = ButtonStyle.SECONDARY,
+                    focusRequester = heroFocusWrap.requester(1),
+                    onFocusedChange = { heroFocusWrap.onFocusedChange(1, it) }
                 )
                 AppButton(
                     text = l("Minha Lista", "My List"),
                     onClick = { onToggleList(item) },
                     icon = Icons.Filled.Add,
-                    style = ButtonStyle.GHOST
+                    style = ButtonStyle.GHOST,
+                    focusRequester = heroFocusWrap.requester(2),
+                    onFocusedChange = { heroFocusWrap.onFocusedChange(2, it) }
                 )
                 if (count > 1) {
                     Spacer(Modifier.width(6.dp))
@@ -382,7 +397,9 @@ private fun HeroSlide(
                         icon = Icons.Filled.KeyboardArrowLeft,
                         contentDescription = l("Destaque anterior", "Previous highlight"),
                         onClick = { onHeroIndexChange((index - 1 + count) % count) },
-                        size = 36.dp
+                        size = 36.dp,
+                        focusRequester = heroFocusWrap.requester(3),
+                        onFocusedChange = { heroFocusWrap.onFocusedChange(3, it) }
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -402,7 +419,9 @@ private fun HeroSlide(
                         icon = Icons.Filled.KeyboardArrowRight,
                         contentDescription = l("Próximo destaque", "Next highlight"),
                         onClick = { onHeroIndexChange((index + 1) % count) },
-                        size = 36.dp
+                        size = 36.dp,
+                        focusRequester = heroFocusWrap.requester(4),
+                        onFocusedChange = { heroFocusWrap.onFocusedChange(4, it) }
                     )
                 }
             }

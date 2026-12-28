@@ -52,12 +52,13 @@ fun AppDialog(
     title: String,
     onDismiss: () -> Unit,
     maxWidth: Dp = 560.dp,
+    dismissible: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = if (dismissible) onDismiss else ({}),
         properties = DialogProperties(
-            dismissOnBackPress = true,
+            dismissOnBackPress = dismissible,
             dismissOnClickOutside = false,
             usePlatformDefaultWidth = false
         )

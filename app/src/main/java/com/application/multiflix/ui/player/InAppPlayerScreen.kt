@@ -150,6 +150,8 @@ import com.application.multiflix.ui.components.AppButton
 import com.application.multiflix.ui.components.AppText
 import com.application.multiflix.ui.components.ButtonStyle
 import com.application.multiflix.ui.components.FocusOnEnter
+import com.application.multiflix.ui.components.WrapRow
+import com.application.multiflix.ui.components.rememberHorizontalFocusWrap
 import com.application.multiflix.ui.theme.MultiFlixColors
 import com.application.multiflix.ui.theme.PillCorner
 import kotlinx.coroutines.CancellationException
@@ -319,6 +321,7 @@ fun InAppPlayerScreen(
     val overlayFocus = remember { FocusRequester() }
     val watchdogFocus = remember { FocusRequester() }
     val skipFocus = remember { FocusRequester() }
+    val controlsWrap = rememberHorizontalFocusWrap()
     val focusManager = LocalFocusManager.current
 
     val activeLanguage = options.firstOrNull { it.id == activeLanguageId } ?: options.firstOrNull()
@@ -1831,10 +1834,11 @@ fun InAppPlayerScreen(
                             textAlign = TextAlign.Center,
                             lineHeight = 19.sp
                         )
-                        Row(
+                        WrapRow(
+                            count = 3,
                             horizontalArrangement = Arrangement.spacedBy(9.dp),
                             verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        ) { wrap ->
                             AppButton(
                                 text = l("Tentar de novo", "Try again"),
                                 onClick = {
@@ -1844,14 +1848,23 @@ fun InAppPlayerScreen(
                                 },
                                 icon = Icons.Filled.Refresh,
                                 style = ButtonStyle.PRIMARY,
-                                focusRequester = overlayFocus
+                                focusRequester = wrap.requester(0, overlayFocus),
+                                onFocusedChange = { wrap.onFocusedChange(0, it) }
                             )
                             AppButton(
                                 text = l("Escolher outro canal", "Choose another channel"),
                                 onClick = { returnToPicker() },
-                                style = ButtonStyle.SECONDARY
+                                style = ButtonStyle.SECONDARY,
+                                focusRequester = wrap.requester(1),
+                                onFocusedChange = { wrap.onFocusedChange(1, it) }
                             )
-                            AppButton(text = l("Voltar", "Back"), onClick = onClose, style = ButtonStyle.SECONDARY)
+                            AppButton(
+                                text = l("Voltar", "Back"),
+                                onClick = onClose,
+                                style = ButtonStyle.SECONDARY,
+                                focusRequester = wrap.requester(2),
+                                onFocusedChange = { wrap.onFocusedChange(2, it) }
+                            )
                         }
                     }
                 }
@@ -2175,10 +2188,11 @@ fun InAppPlayerScreen(
                                     textAlign = TextAlign.Center,
                                     lineHeight = 19.sp
                                 )
-                                Row(
+                                WrapRow(
+                                    count = 3,
                                     horizontalArrangement = Arrangement.spacedBy(9.dp),
                                     verticalAlignment = Alignment.CenterVertically
-                                ) {
+                                ) { wrap ->
                                     AppButton(
                                         text = l("Tentar de novo", "Try again"),
                                         onClick = {
@@ -2190,8 +2204,11 @@ fun InAppPlayerScreen(
                                         },
                                         icon = Icons.Filled.Refresh,
                                         style = ButtonStyle.PRIMARY,
-                                        focusRequester = watchdogFocus,
-                                        onFocusedChange = { watchdogHasFocus = it }
+                                        focusRequester = wrap.requester(0, watchdogFocus),
+                                        onFocusedChange = {
+                                            watchdogHasFocus = it
+                                            wrap.onFocusedChange(0, it)
+                                        }
                                     )
                                     AppButton(
                                         text = l("Escolher outro canal", "Choose another channel"),
@@ -2200,7 +2217,9 @@ fun InAppPlayerScreen(
                                             embedWatchdogDismissed = false
                                             returnToPicker()
                                         },
-                                        style = ButtonStyle.SECONDARY
+                                        style = ButtonStyle.SECONDARY,
+                                        focusRequester = wrap.requester(1),
+                                        onFocusedChange = { wrap.onFocusedChange(1, it) }
                                     )
                                     AppButton(
                                         text = l("Continuar esperando", "Keep waiting"),
@@ -2208,7 +2227,9 @@ fun InAppPlayerScreen(
                                             embedWatchdogVisible = false
                                             embedWatchdogDismissed = true
                                         },
-                                        style = ButtonStyle.SECONDARY
+                                        style = ButtonStyle.SECONDARY,
+                                        focusRequester = wrap.requester(2),
+                                        onFocusedChange = { wrap.onFocusedChange(2, it) }
                                     )
                                 }
                             }
@@ -2472,6 +2493,13 @@ fun InAppPlayerScreen(
                         )
                     }
                     Row(
+                        modifier = Modifier.then(controlsWrap.wrapModifier(7) { idx ->
+                            when (idx) {
+                                3 -> subtitlesAvailable
+                                4 -> introActive
+                                else -> true
+                            }
+                        }),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -2479,27 +2507,42 @@ fun InAppPlayerScreen(
                             icon = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                             label = if (isPlaying) l("Pausar", "Pause") else l("Continuar", "Resume"),
                             onClick = { togglePlayPause() },
-                            focusRequester = playPauseFocus,
-                            onFocused = { interactionTick++ }
+                            focusRequester = controlsWrap.requester(0, playPauseFocus),
+                            onFocused = {
+                                interactionTick++
+                                controlsWrap.onFocusedChange(0, true)
+                            }
                         )
                         PlayerCircleButton(
                             icon = Icons.Filled.Replay10,
                             label = "-10s",
                             onClick = { seekBy(-SEEK_STEP_MS) },
-                            onFocused = { interactionTick++ }
+                            focusRequester = controlsWrap.requester(1),
+                            onFocused = {
+                                interactionTick++
+                                controlsWrap.onFocusedChange(1, true)
+                            }
                         )
                         PlayerCircleButton(
                             icon = Icons.Filled.Forward10,
                             label = "+10s",
                             onClick = { seekBy(SEEK_STEP_MS) },
-                            onFocused = { interactionTick++ }
+                            focusRequester = controlsWrap.requester(2),
+                            onFocused = {
+                                interactionTick++
+                                controlsWrap.onFocusedChange(2, true)
+                            }
                         )
                         if (subtitlesAvailable) {
                             PlayerCircleButton(
                                 icon = Icons.Filled.Subtitles,
                                 label = l("Legendas", "Subtitles"),
                                 onClick = { overlay = PlayerOverlay.SUBTITLES },
-                                onFocused = { interactionTick++ }
+                                focusRequester = controlsWrap.requester(3),
+                                onFocused = {
+                                    interactionTick++
+                                    controlsWrap.onFocusedChange(3, true)
+                                }
                             )
                         }
                         if (introActive) {
@@ -2507,15 +2550,22 @@ fun InAppPlayerScreen(
                                 icon = Icons.Filled.SkipNext,
                                 label = l("Pular abertura", "Skip intro"),
                                 onClick = { skipIntroSegment() },
-                                focusRequester = skipFocus,
-                                onFocused = { interactionTick++ }
+                                focusRequester = controlsWrap.requester(4, skipFocus),
+                                onFocused = {
+                                    interactionTick++
+                                    controlsWrap.onFocusedChange(4, true)
+                                }
                             )
                         }
                         PlayerCircleButton(
                             icon = Icons.Filled.Add,
                             label = if (introMarkStart == null) l("Marcar intro", "Mark intro") else l("Marcar fim", "Mark end"),
                             onClick = { markIntroSegmentPoint() },
-                            onFocused = { interactionTick++ }
+                            focusRequester = controlsWrap.requester(5),
+                            onFocused = {
+                                interactionTick++
+                                controlsWrap.onFocusedChange(5, true)
+                            }
                         )
                         PlayerCircleButton(
                             icon = Icons.AutoMirrored.Filled.PlaylistPlay,
@@ -2524,7 +2574,11 @@ fun InAppPlayerScreen(
                                 resolveError = null
                                 overlay = PlayerOverlay.PICKER
                             },
-                            onFocused = { interactionTick++ }
+                            focusRequester = controlsWrap.requester(6),
+                            onFocused = {
+                                interactionTick++
+                                controlsWrap.onFocusedChange(6, true)
+                            }
                         )
                     }
                 }
@@ -2664,16 +2718,18 @@ fun InAppPlayerScreen(
                             textAlign = TextAlign.Center,
                             lineHeight = 19.sp
                         )
-                        Row(
+                        WrapRow(
+                            count = 3,
                             horizontalArrangement = Arrangement.spacedBy(9.dp),
                             verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        ) { wrap ->
                             AppButton(
                                 text = l("Tentar de novo", "Try again"),
                                 onClick = { replay() },
                                 icon = Icons.Filled.Refresh,
                                 style = ButtonStyle.PRIMARY,
-                                focusRequester = overlayFocus
+                                focusRequester = wrap.requester(0, overlayFocus),
+                                onFocusedChange = { wrap.onFocusedChange(0, it) }
                             )
                             AppButton(
                                 text = l("Escolher outro canal", "Choose another channel"),
@@ -2681,12 +2737,16 @@ fun InAppPlayerScreen(
                                     resolveError = null
                                     overlay = PlayerOverlay.PICKER
                                 },
-                                style = ButtonStyle.SECONDARY
+                                style = ButtonStyle.SECONDARY,
+                                focusRequester = wrap.requester(1),
+                                onFocusedChange = { wrap.onFocusedChange(1, it) }
                             )
                             AppButton(
                                 text = l("Voltar", "Back"),
                                 onClick = onClose,
-                                style = ButtonStyle.SECONDARY
+                                style = ButtonStyle.SECONDARY,
+                                focusRequester = wrap.requester(2),
+                                onFocusedChange = { wrap.onFocusedChange(2, it) }
                             )
                         }
                     }
@@ -2856,21 +2916,25 @@ private fun EndedAutoPlayOverlay(
                     color = Color(0xFFE6EAF2),
                     maxLines = 1
                 )
-                Row(
+                WrapRow(
+                    count = 2,
                     horizontalArrangement = Arrangement.spacedBy(9.dp),
                     verticalAlignment = Alignment.CenterVertically
-                ) {
+                ) { wrap ->
                     AppButton(
                         text = l("Assistir agora", "Watch now"),
                         onClick = onPlayNow,
                         icon = Icons.Filled.PlayArrow,
                         style = ButtonStyle.PRIMARY,
-                        focusRequester = primaryFocus
+                        focusRequester = wrap.requester(0, primaryFocus),
+                        onFocusedChange = { wrap.onFocusedChange(0, it) }
                     )
                     AppButton(
                         text = l("Cancelar", "Cancel"),
                         onClick = onCancel,
-                        style = ButtonStyle.SECONDARY
+                        style = ButtonStyle.SECONDARY,
+                        focusRequester = wrap.requester(1),
+                        onFocusedChange = { wrap.onFocusedChange(1, it) }
                     )
                 }
             } else {
@@ -2898,26 +2962,32 @@ private fun EndedAutoPlayOverlay(
                         modifier = Modifier.size(20.dp)
                     )
                 }
-                Row(
+                WrapRow(
+                    count = 3,
                     horizontalArrangement = Arrangement.spacedBy(9.dp),
                     verticalAlignment = Alignment.CenterVertically
-                ) {
+                ) { wrap ->
                     AppButton(
                         text = l("Reproduzir de novo", "Play again"),
                         onClick = onReplay,
                         icon = Icons.Filled.Refresh,
                         style = ButtonStyle.PRIMARY,
-                        focusRequester = primaryFocus
+                        focusRequester = wrap.requester(0, primaryFocus),
+                        onFocusedChange = { wrap.onFocusedChange(0, it) }
                     )
                     AppButton(
                         text = l("Escolher outro canal", "Choose another channel"),
                         onClick = onChooseChannel,
-                        style = ButtonStyle.SECONDARY
+                        style = ButtonStyle.SECONDARY,
+                        focusRequester = wrap.requester(1),
+                        onFocusedChange = { wrap.onFocusedChange(1, it) }
                     )
                     AppButton(
                         text = l("Voltar", "Back"),
                         onClick = onClose,
-                        style = ButtonStyle.SECONDARY
+                        style = ButtonStyle.SECONDARY,
+                        focusRequester = wrap.requester(2),
+                        onFocusedChange = { wrap.onFocusedChange(2, it) }
                     )
                 }
             }
@@ -3014,15 +3084,25 @@ private fun PickerStage(
                             color = MultiFlixColors.TextSecondary,
                             lineHeight = 19.sp
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        WrapRow(
+                            count = 2,
+                            horizontalArrangement = Arrangement.spacedBy(9.dp)
+                        ) { wrap ->
                             AppButton(
                                 text = l("Tentar de novo", "Try again"),
                                 onClick = onRetry,
                                 icon = Icons.Filled.Refresh,
                                 style = ButtonStyle.PRIMARY,
-                                focusRequester = retryFocus
+                                focusRequester = wrap.requester(0, retryFocus),
+                                onFocusedChange = { wrap.onFocusedChange(0, it) }
                             )
-                            AppButton(text = l("Voltar", "Back"), onClick = onClose, style = ButtonStyle.SECONDARY)
+                            AppButton(
+                                text = l("Voltar", "Back"),
+                                onClick = onClose,
+                                style = ButtonStyle.SECONDARY,
+                                focusRequester = wrap.requester(1),
+                                onFocusedChange = { wrap.onFocusedChange(1, it) }
+                            )
                         }
                     }
                 }
@@ -3113,6 +3193,8 @@ private fun StreamPickerPanel(
     val language = activeLanguage ?: languages.firstOrNull()
     val requesters = remember(languages) { mutableMapOf<String, FocusRequester>() }
     fun requesterFor(channelId: String): FocusRequester = requesters.getOrPut(channelId) { FocusRequester() }
+    val tabWrap = rememberHorizontalFocusWrap()
+    val channelWrap = rememberHorizontalFocusWrap()
     val focusTarget = language?.channels?.firstOrNull { it.id == selectedChannelId }?.id
         ?: language?.channels?.firstOrNull()?.id
 
@@ -3124,37 +3206,49 @@ private fun StreamPickerPanel(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        val tabCount = if (languages.size > 1) languages.size else 1
         Row(
+            modifier = Modifier.then(tabWrap.wrapModifier(tabCount)),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             AppText(text = l("Idioma", "Language"), size = 12.sp, weight = FontWeight.Bold, color = MultiFlixColors.TextSecondary)
             if (languages.size > 1) {
-                languages.forEach { lang ->
+                languages.forEachIndexed { index, lang ->
                     PickerTab(
                         text = lang.label,
                         selected = lang.id == language?.id,
-                        onSelected = { onLanguageSelected(lang) }
+                        onSelected = { onLanguageSelected(lang) },
+                        focusRequester = tabWrap.requester(index),
+                        onFocusedChange = { tabWrap.onFocusedChange(index, it) }
                     )
                 }
             } else if (language != null) {
-                PickerTab(text = language.label, selected = true, onSelected = {})
+                PickerTab(
+                    text = language.label,
+                    selected = true,
+                    onSelected = {},
+                    focusRequester = tabWrap.requester(0),
+                    onFocusedChange = { tabWrap.onFocusedChange(0, it) }
+                )
             }
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             AppText(text = l("Canal", "Channel"), size = 12.sp, weight = FontWeight.Bold, color = MultiFlixColors.TextSecondary)
+            val channels = language?.channels.orEmpty()
             Row(
+                modifier = Modifier.then(channelWrap.wrapModifier(channels.size)),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val channels = language?.channels.orEmpty()
-                channels.forEach { channel ->
+                channels.forEachIndexed { index, channel ->
                     ChannelCard(
                         label = channel.label,
                         busy = busyLabel != null && busyLabel == channel.label,
                         waiting = busyLabel != null,
-                        focusRequester = requesterFor(channel.id),
+                        focusRequester = channelWrap.requester(index, requesterFor(channel.id)),
+                        onFocusedChange = { channelWrap.onFocusedChange(index, it) },
                         onClick = { if (language != null) onChannelSelected(language, channel) }
                     )
                 }
@@ -3196,7 +3290,9 @@ private fun StreamPickerPanel(
 private fun PickerTab(
     text: String,
     selected: Boolean,
-    onSelected: () -> Unit
+    onSelected: () -> Unit,
+    focusRequester: FocusRequester? = null,
+    onFocusedChange: ((Boolean) -> Unit)? = null
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = PillCorner
@@ -3212,7 +3308,11 @@ private fun PickerTab(
     }
     Box(
         modifier = Modifier
-            .onFocusChanged { focused = it.isFocused }
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .onFocusChanged {
+                focused = it.isFocused
+                onFocusedChange?.invoke(it.isFocused)
+            }
             .clip(shape)
             .background(background)
             .border(
@@ -3239,6 +3339,7 @@ private fun ChannelCard(
     busy: Boolean,
     waiting: Boolean,
     focusRequester: FocusRequester,
+    onFocusedChange: ((Boolean) -> Unit)? = null,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -3252,7 +3353,10 @@ private fun ChannelCard(
                 scaleY = scale
             }
             .focusRequester(focusRequester)
-            .onFocusChanged { focused = it.isFocused }
+            .onFocusChanged {
+                focused = it.isFocused
+                onFocusedChange?.invoke(it.isFocused)
+            }
             .clip(shape)
             .background(if (focused) MultiFlixColors.SurfaceHigher else MultiFlixColors.SurfaceHigh)
             .border(if (focused) 2.dp else 1.dp, if (focused) Color.White else MultiFlixColors.Outline, shape)

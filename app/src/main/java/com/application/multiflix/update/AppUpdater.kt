@@ -39,6 +39,7 @@ internal data class ReleaseAsset(
 internal data class GitHubRelease(
     val tag_name: String = "",
     val name: String = "",
+    val body: String = "",
     val draft: Boolean = false,
     val prerelease: Boolean = false,
     val assets: List<ReleaseAsset> = emptyList()
@@ -50,7 +51,8 @@ data class ReleaseInfo(
     val versionName: String,
     val apkUrl: String,
     val apkSize: Long,
-    val sha256: String?
+    val sha256: String?,
+    val notes: List<ChangelogItem> = emptyList()
 )
 
 sealed interface UpdateState {
@@ -61,7 +63,7 @@ sealed interface UpdateState {
     data class Downloading(val release: ReleaseInfo, val downloadedBytes: Long, val totalBytes: Long) : UpdateState
     data class NeedsPermission(val release: ReleaseInfo) : UpdateState
     data class Installing(val release: ReleaseInfo) : UpdateState
-    data class Error(val message: String) : UpdateState
+    data class Error(val message: String, val release: ReleaseInfo? = null) : UpdateState
 }
 
 private val releaseJson = Json { ignoreUnknownKeys = true; isLenient = true }
@@ -110,8 +112,56 @@ internal fun parseLatestRelease(raw: String): ReleaseInfo? {
         versionName = versionName,
         apkUrl = apk.browser_download_url,
         apkSize = apk.size,
-        sha256 = sha
+        sha256 = sha,
+        notes = parseReleaseNotes(release.body)
     )
+}
+
+private val markdownLinkRegex = Regex("""\[([^\]]+)]\(([^)]+)\)""")
+
+private fun cleanReleaseLine(line: String): String = line
+    .replace(markdownLinkRegex, "$1")
+    .replace("**", "")
+    .replace("__", "")
+    .replace("`", "")
+    .trim()
+
+/**
+ * Turns the release body written by the GitHub workflow into short changelog bullets.
+ * Bullet lines and their continuation lines are joined; headings and the APK signature
+ * footer are ignored. Plain single-line bodies are kept as one note.
+ */
+internal fun parseReleaseNotes(body: String): List<ChangelogItem> {
+    val items = mutableListOf<String>()
+    var current: StringBuilder? = null
+    fun flush() {
+        current?.let { builder ->
+            val text = cleanReleaseLine(builder.toString())
+            if (text.isNotEmpty()) items.add(text)
+        }
+        current = null
+    }
+    body.lines().forEach { raw ->
+        val line = raw.trim()
+        when {
+            line.isEmpty() -> flush()
+            line.startsWith("#") -> flush()
+            line.startsWith("- ") || line.startsWith("* ") -> {
+                flush()
+                current = StringBuilder(line.drop(2).trim())
+            }
+            current != null -> current?.append(' ')?.append(line)
+        }
+    }
+    flush()
+    val notes = items.filterNot { it.startsWith("APK assinado", ignoreCase = true) }
+    if (notes.isNotEmpty()) return notes.map { ChangelogItem(it, it) }
+    val fallback = body.lines()
+        .map { cleanReleaseLine(it) }
+        .filter { it.isNotEmpty() && !it.startsWith("#") && !it.startsWith("APK assinado", ignoreCase = true) && !it.startsWith("###") }
+        .joinToString(" ")
+        .trim()
+    return if (fallback.isEmpty()) emptyList() else listOf(ChangelogItem(fallback, fallback))
 }
 
 /**
@@ -136,7 +186,10 @@ class AppUpdater(
     /** Checks the latest release in the background. Never throws. */
     fun checkForUpdate() {
         val current = _state.value
-        if (current is UpdateState.Checking || current is UpdateState.Downloading || current is UpdateState.Installing) return
+        if (current is UpdateState.Checking || current is UpdateState.Available ||
+            current is UpdateState.Downloading || current is UpdateState.NeedsPermission ||
+            current is UpdateState.Installing
+        ) return
         _state.value = UpdateState.Checking
         scope.launch {
             val result = runCatching { fetchLatestRelease() }
@@ -178,11 +231,12 @@ class AppUpdater(
         val release = when (current) {
             is UpdateState.Available -> current.release
             is UpdateState.NeedsPermission -> current.release
-            is UpdateState.Error -> {
-                checkForUpdate()
-                return
-            }
-            else -> return
+            is UpdateState.Error -> current.release
+            else -> null
+        }
+        if (release == null) {
+            checkForUpdate()
+            return
         }
         if (!canInstallPackages()) {
             _state.value = UpdateState.NeedsPermission(release)
@@ -196,7 +250,10 @@ class AppUpdater(
                 installApk(release, apk)
             } catch (e: Exception) {
                 Log.w(TAG, "update failed", e)
-                _state.value = UpdateState.Error(l("Falha na atualização: ${e.message ?: "erro desconhecido"}", "Update failed: ${e.message ?: "unknown error"}"))
+                _state.value = UpdateState.Error(
+                    l("Falha na atualização: ${e.message ?: "erro desconhecido"}", "Update failed: ${e.message ?: "unknown error"}"),
+                    release
+                )
             }
         }
     }
@@ -249,6 +306,10 @@ class AppUpdater(
     }
 
     private fun installApk(release: ReleaseInfo, apk: File) {
+        val archivePackage = context.packageManager.getPackageArchiveInfo(apk.absolutePath, 0)?.packageName
+        if (archivePackage != context.packageName) {
+            throw IllegalStateException(l("O APK não corresponde a esta aplicação.", "The APK does not match this app."))
+        }
         _state.value = UpdateState.Installing(release)
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
@@ -286,7 +347,8 @@ class AppUpdater(
                 _state.value = if (current is UpdateState.Installing) UpdateState.Available(current.release) else current
             else -> {
                 val detail = message?.takeIf { it.isNotBlank() } ?: l("código $status", "code $status")
-                _state.value = UpdateState.Error(l("Instalação não concluída: $detail", "Installation not completed: $detail"))
+                val release = (current as? UpdateState.Installing)?.release ?: (current as? UpdateState.Error)?.release
+                _state.value = UpdateState.Error(l("Instalação não concluída: $detail", "Installation not completed: $detail"), release)
             }
         }
     }
@@ -299,7 +361,12 @@ class AppUpdater(
             Uri.parse("package:${context.packageName}")
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { context.startActivity(intent) }
-            .onFailure { _state.value = UpdateState.Error(l("Não foi possível abrir a permissão de instalação.", "Could not open the install permission.")) }
+            .onFailure {
+                _state.value = UpdateState.Error(
+                    l("Não foi possível abrir a permissão de instalação.", "Could not open the install permission."),
+                    (_state.value as? UpdateState.NeedsPermission)?.release
+                )
+            }
     }
 
     private fun sha256(file: File): String {

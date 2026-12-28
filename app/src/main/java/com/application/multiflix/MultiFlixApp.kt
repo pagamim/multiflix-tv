@@ -22,15 +22,12 @@ class MultiFlixApp : Application() {
             WorkScheduler.schedule(this@MultiFlixApp)
         }
         // Update check at app start, then again every hour while the app is being used.
-        // The popup only appears on the normal menu tabs; Settings has the manual check.
-        // Dev build: never check the production GitHub release from the dev app.
-        if (!BuildConfig.DEV_BUILD) {
-            container.applicationScope.launch {
-                delay(4_000)
-                while (true) {
-                    container.appUpdater.checkForUpdate()
-                    delay(60 * 60 * 1000L)
-                }
+        // A found update opens a mandatory popup when playback is not running.
+        container.applicationScope.launch {
+            delay(4_000)
+            while (true) {
+                container.appUpdater.checkForUpdate()
+                delay(60 * 60 * 1000L)
             }
         }
         // Keep the system Watch Next row in line with the app's "recently opened" list.

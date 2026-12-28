@@ -56,6 +56,7 @@ import com.application.multiflix.ui.components.ErrorState
 import com.application.multiflix.ui.components.LoadingState
 import com.application.multiflix.ui.components.PosterCard
 import com.application.multiflix.ui.components.SearchField
+import com.application.multiflix.ui.components.rememberHorizontalFocusWrap
 import com.application.multiflix.ui.components.rememberGridKeyModifier
 import com.application.multiflix.ui.components.SnackbarMessage
 import com.application.multiflix.ui.theme.MultiFlixColors
@@ -82,7 +83,8 @@ fun CatalogScreen(
 
     val gridState = rememberLazyGridState()
     val requesters = remember { mutableMapOf<String, FocusRequester>() }
-    val sortFocus = remember { FocusRequester() }
+    val sortFocusWrap = rememberHorizontalFocusWrap()
+    val sortFocus = sortFocusWrap.requester(CatalogSort.entries.indexOf(state.sort).coerceAtLeast(0))
     var lastFocusedId by rememberSaveable { mutableStateOf<String?>(null) }
     var focusRequested by remember { mutableStateOf(false) }
     val gridKeyModifier = rememberGridKeyModifier(
@@ -160,17 +162,18 @@ fun CatalogScreen(
                     }
                     if (service == null) {
                         Row(
+                            modifier = Modifier.then(sortFocusWrap.wrapModifier(CatalogSort.entries.size)),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
                             AppText(text = l("Ordenar:", "Sort:"), size = 12.sp, color = MultiFlixColors.TextMuted, maxLines = 1)
-                            CatalogSort.entries.forEach { sort ->
-                                val modifier = if (state.sort == sort) Modifier.focusRequester(sortFocus) else Modifier
+                            CatalogSort.entries.forEachIndexed { index, sort ->
                                 AppChip(
                                     text = sort.label,
                                     onClick = { vm.onSortSelected(sort) },
                                     selected = state.sort == sort,
-                                    modifier = modifier
+                                    focusRequester = sortFocusWrap.requester(index),
+                                    onFocusedChange = { sortFocusWrap.onFocusedChange(index, it) }
                                 )
                             }
                         }
@@ -202,8 +205,12 @@ fun CatalogScreen(
 
             // Service filter: lists only titles of the chosen streaming service (Filmes/Séries).
             if (canSearchOrFilter) {
+                val serviceListState = rememberLazyListState()
+                val serviceWrap = rememberHorizontalFocusWrap(serviceListState)
+                val serviceCount = 1 + PlatformService.entries.size
                 LazyRow(
-                    state = rememberLazyListState(),
+                    state = serviceListState,
+                    modifier = Modifier.then(serviceWrap.wrapModifier(serviceCount)),
                     contentPadding = PaddingValues(horizontal = 24.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -221,23 +228,32 @@ fun CatalogScreen(
                         AppChip(
                             text = l("Todos", "All"),
                             selected = service == null,
-                            onClick = { vm.setService(null) }
+                            onClick = { vm.setService(null) },
+                            focusRequester = serviceWrap.requester(0),
+                            onFocusedChange = { serviceWrap.onFocusedChange(0, it) }
                         )
                     }
                     items(PlatformService.entries.size, key = { "service:${PlatformService.entries[it].slug}" }) { index ->
                         val option = PlatformService.entries[index]
+                        val chipIndex = index + 1
                         AppChip(
                             text = option.label,
                             selected = service == option,
-                            onClick = { vm.setService(option) }
+                            onClick = { vm.setService(option) },
+                            focusRequester = serviceWrap.requester(chipIndex),
+                            onFocusedChange = { serviceWrap.onFocusedChange(chipIndex, it) }
                         )
                     }
                 }
             }
 
             if (canSearchOrFilter && service == null && state.genres.isNotEmpty()) {
+                val genreListState = rememberLazyListState()
+                val genreWrap = rememberHorizontalFocusWrap(genreListState)
+                val genreCount = 1 + state.genres.size
                 LazyRow(
-                    state = rememberLazyListState(),
+                    state = genreListState,
+                    modifier = Modifier.then(genreWrap.wrapModifier(genreCount)),
                     contentPadding = PaddingValues(horizontal = 24.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -245,23 +261,32 @@ fun CatalogScreen(
                         AppChip(
                             text = l("Todos os gêneros", "All genres"),
                             selected = state.selectedGenreSlug == null,
-                            onClick = { if (state.selectedGenreSlug != null) vm.onGenreSelected(null) }
+                            onClick = { if (state.selectedGenreSlug != null) vm.onGenreSelected(null) },
+                            focusRequester = genreWrap.requester(0),
+                            onFocusedChange = { genreWrap.onFocusedChange(0, it) }
                         )
                     }
                     items(state.genres.size, key = { "genre:${state.genres[it].slug}" }) { index ->
                         val item = state.genres[index]
+                        val chipIndex = index + 1
                         AppChip(
                             text = item.name,
                             selected = state.selectedGenreSlug == item.slug,
-                            onClick = { vm.onGenreSelected(item.slug) }
+                            onClick = { vm.onGenreSelected(item.slug) },
+                            focusRequester = genreWrap.requester(chipIndex),
+                            onFocusedChange = { genreWrap.onFocusedChange(chipIndex, it) }
                         )
                     }
                 }
             }
 
             if (canSearchOrFilter && service == null) {
+                val yearListState = rememberLazyListState()
+                val yearWrap = rememberHorizontalFocusWrap(yearListState)
+                val yearCount = 1 + FILTER_YEARS.size
                 LazyRow(
-                    state = rememberLazyListState(),
+                    state = yearListState,
+                    modifier = Modifier.then(yearWrap.wrapModifier(yearCount)),
                     contentPadding = PaddingValues(horizontal = 24.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -269,15 +294,20 @@ fun CatalogScreen(
                         AppChip(
                             text = l("Todos os anos", "All years"),
                             selected = state.selectedYear == null,
-                            onClick = { if (state.selectedYear != null) vm.onYearSelected(null) }
+                            onClick = { if (state.selectedYear != null) vm.onYearSelected(null) },
+                            focusRequester = yearWrap.requester(0),
+                            onFocusedChange = { yearWrap.onFocusedChange(0, it) }
                         )
                     }
                     items(FILTER_YEARS.size, key = { "year:${FILTER_YEARS[it]}" }) { index ->
                         val year = FILTER_YEARS[index]
+                        val chipIndex = index + 1
                         AppChip(
                             text = year.toString(),
                             selected = state.selectedYear == year,
-                            onClick = { vm.onYearSelected(year) }
+                            onClick = { vm.onYearSelected(year) },
+                            focusRequester = yearWrap.requester(chipIndex),
+                            onFocusedChange = { yearWrap.onFocusedChange(chipIndex, it) }
                         )
                     }
                 }
