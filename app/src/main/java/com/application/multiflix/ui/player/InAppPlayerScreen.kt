@@ -916,6 +916,12 @@ fun InAppPlayerScreen(
         val ev = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x, y, 0)
         session.webView.dispatchTouchEvent(ev)
         ev.recycle()
+        // A touch on the provider page can give the WebView real Android focus again,
+        // which would swallow the D-pad keys. Give focus back to the Compose player UI.
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            session.clearPageFocus()
+            runCatching { rootFocus.requestFocus() }
+        }
     }
 
     /** Taps the provider player center once, only on providers that allow an automatic tap. */
