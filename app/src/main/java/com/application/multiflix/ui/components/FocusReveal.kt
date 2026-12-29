@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package com.application.multiflix.ui.components
 
 import androidx.compose.foundation.ExperimentalFoundationApi
