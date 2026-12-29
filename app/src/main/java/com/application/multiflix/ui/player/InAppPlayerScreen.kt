@@ -344,7 +344,7 @@ fun InAppPlayerScreen(
         onDispose { container.playerDpadKeyHandler = null }
     }
 
-    // Skip Intro Phase 1 (dev): local segment (manual start/end) per movie/episode content key.
+    // Skip Intro: automatic IntroDB segment cached per movie/episode content key.
     val introDao = remember(container) { container.database.introSegmentDao() }
     val introContentKey = remember(currentAction.itemId, currentAction.seasonNumber, currentAction.episodeNumber, currentAction.pageUri) {
         buildString {
