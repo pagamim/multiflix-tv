@@ -37,7 +37,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.SkipNext
@@ -356,12 +355,10 @@ fun InAppPlayerScreen(
         }
     }
     var introSegment by remember { mutableStateOf<IntroSegmentEntity?>(null) }
-    var introMarkStart by remember { mutableStateOf<Double?>(null) }
     var introHint by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(introContentKey) {
         val cached = runCatching { introDao.get(introContentKey) }.getOrNull()
         introSegment = cached
-        introMarkStart = null
         if (cached == null) {
             val fallbackUri = currentAction.itemId?.let { id ->
                 runCatching { container.contentRepository.resolvePageUrl(id) }.getOrNull()
@@ -445,35 +442,6 @@ fun InAppPlayerScreen(
         introHint = l("A saltar a abertura", "Skipping intro")
     }
 
-    fun markIntroSegmentPoint() {
-        val pos = introPosSeconds
-        if (pos < 0.0) return
-        val pending = introMarkStart
-        if (pending == null) {
-            introMarkStart = pos
-            introHint = l("Início da abertura marcado: ", "Intro start marked: ") + formatClock((pos * 1000).toLong())
-            return
-        }
-        val start = minOf(pending, pos)
-        val end = maxOf(pending, pos)
-        if (end - start < 2.0) {
-            introHint = l("Muito curto — marque o fim mais tarde.", "Too short — mark the end later.")
-            return
-        }
-        val entity = IntroSegmentEntity(
-            contentKey = introContentKey,
-            startSeconds = start,
-            endSeconds = end,
-            source = "manual",
-            updatedAt = System.currentTimeMillis()
-        )
-        introSegment = entity
-        introMarkStart = null
-        scope.launch { runCatching { introDao.upsert(entity) } }
-        introHint = l("Abertura guardada: ", "Intro saved: ") +
-            formatClock((start * 1000).toLong()) + "–" + formatClock((end * 1000).toLong())
-    }
-
     LaunchedEffect(introActive) {
         if (!introActive) return@LaunchedEffect
         if (isEmbed && embedRunning) {
@@ -532,10 +500,10 @@ fun InAppPlayerScreen(
         }
     }
 
-    LaunchedEffect(embedBarVisible, embedBarTick, embedRunning) {
-        if (embedRunning && embedBarVisible) {
+    LaunchedEffect(embedBarVisible, embedBarTick, embedRunning, seekActive) {
+        if (embedRunning && embedBarVisible && !seekActive) {
             delay(5_000)
-            embedBarVisible = false
+            if (!seekActive) embedBarVisible = false
         }
     }
 
@@ -835,8 +803,8 @@ fun InAppPlayerScreen(
     }
 
     /**
-     * Selects the timeline: pauses playback, remembers the original position and play state,
-     * and opens the preview overlay at the current position.
+     * Selects the timeline: remembers the original position and play state and opens the
+     * preview overlay at the current position. Playback is never paused while previewing.
      */
     fun enterSeekMode() {
         if (seekActive) return
@@ -866,7 +834,6 @@ fun InAppPlayerScreen(
             embedOsdVisible = false
             embedBarVisible = true
             embedBarTick++
-            if (seekWasPlaying) session.setEmbedPaused(true)
         } else if (nativeActive) {
             if (durationMs <= 0L) return
             val pos = positionMs.coerceIn(0L, durationMs)
@@ -874,7 +841,6 @@ fun InAppPlayerScreen(
             seekOriginalMs = pos
             seekTargetMs = clampSeekTargetMs(pos, durationMs)
             seekWasPlaying = exoPlayer.playWhenReady || isPlaying
-            exoPlayer.playWhenReady = false
             seekActive = true
             seekDir = 0
             seekStage = 0
@@ -907,11 +873,12 @@ fun InAppPlayerScreen(
         }
     }
 
-    /** Applies the preview (OK / timeout) or cancels it (Back), restoring the play state. */
+    /** Applies the preview (OK / timeout) or cancels it (Back) without changing play state. */
     fun exitSeekMode(commit: Boolean) {
         if (!seekActive) return
         val target = seekTargetMs
         val wasPlaying = seekWasPlaying
+        val changed = target != seekOriginalMs
         seekActive = false
         seekQuickNav = false
         seekQuickNavIndex = 0
@@ -920,10 +887,8 @@ fun InAppPlayerScreen(
         seekTimelineTick++
         seekInputTick++
         if (isEmbed) {
-            if (commit) {
+            if (commit && changed) {
                 session.seekEmbedTo(target / 1000.0, resume = wasPlaying)
-            } else if (wasPlaying) {
-                session.setEmbedPaused(false)
             }
             embedOsdVisible = false
             embedSeekBadge = null
@@ -933,11 +898,10 @@ fun InAppPlayerScreen(
             seekHoldDir = 0
             session.requestEmbedStatus()
         } else {
-            if (commit) {
+            if (commit && changed) {
                 exoPlayer.seekTo(target.coerceAtLeast(0L))
                 positionMs = target
             }
-            exoPlayer.playWhenReady = wasPlaying
             controlsVisible = false
             interactionTick++
         }
@@ -1075,7 +1039,7 @@ fun InAppPlayerScreen(
         val started = SystemClock.uptimeMillis()
         delay(SEEK_AUTO_CONFIRM_MS)
         if (seekAutoConfirmDue(SystemClock.uptimeMillis() - started, seekQuickNav, seekDir != 0)) {
-            exitSeekMode(commit = true)
+            exitSeekMode(commit = seekTargetMs != seekOriginalMs)
         }
     }
 
@@ -1624,11 +1588,10 @@ fun InAppPlayerScreen(
                     }
                 }
                 if (embedKey && embedKeyboardMode) {
-                    // Keyboard mode (default): LEFT/RIGHT = 10 s per click (fast clicks stack),
-                    // hold LEFT/RIGHT repeats with the current stacked step and keeps the
-                    // preview on screen; OK = play/pause (or start when the provider still
-                    // shows its poster); UP = OSD; DOWN = exposed CC/audio options;
-                    // hold OK = cursor mode (advanced).
+                    // Keyboard mode (default): LEFT/RIGHT opens the fused timeline and moves the
+                    // preview in 5 s steps (hold to accelerate) without pausing playback;
+                    // OK confirms the preview; UP opens the timeline / quick navigation;
+                    // DOWN = exposed CC/audio options; hold OK = cursor mode (advanced).
                     if (event.type == KeyEventType.KeyUp) {
                         if (okKey) {
                             if (embedExtrasOpen) return@onPreviewKeyEvent true
@@ -1669,8 +1632,7 @@ fun InAppPlayerScreen(
                     if (embedExtrasOpen) {
                         val baseActions = embedExtraActions(embedTracks)
                         val skipOffset = if (introActive) 1 else 0
-                        val markIndex = skipOffset
-                        val total = skipOffset + 1 + baseActions.size
+                        val total = skipOffset + baseActions.size
                         return@onPreviewKeyEvent when (event.key) {
                             Key.DirectionLeft -> {
                                 if (!repeat && total > 0) {
@@ -1705,9 +1667,8 @@ fun InAppPlayerScreen(
                                             embedExtrasOpen = false
                                             skipIntroSegment()
                                         }
-                                        index == markIndex -> markIntroSegmentPoint()
                                         else -> {
-                                            val action = baseActions.getOrNull(index - markIndex - 1)
+                                            val action = baseActions.getOrNull(index - skipOffset)
                                             if (action != null) {
                                                 openTrackPicker(action)
                                             } else {
@@ -1724,18 +1685,17 @@ fun InAppPlayerScreen(
                         }
                     }
                     return@onPreviewKeyEvent when (event.key) {
-                        Key.DirectionLeft -> {
-                            if (!repeat) embedStartSeek(-1)
-                            true
-                        }
-                        Key.DirectionRight -> {
-                            if (!repeat) embedStartSeek(1)
+                        Key.DirectionLeft, Key.DirectionRight -> {
+                            if (!repeat) {
+                                val dir = if (event.key == Key.DirectionLeft) -1 else 1
+                                if (!seekActive) enterSeekMode()
+                                if (seekActive) seekPreviewStep(dir)
+                            }
                             true
                         }
                         Key.DirectionUp -> {
                             if (!repeat) {
-                                if (embedOsdVisible && embedStatus != null) {
-                                    // Timeline selected: the full seek experience takes over.
+                                if (embedStatus != null && embedRunning) {
                                     enterSeekMode()
                                 } else {
                                     embedOsdVisible = true
@@ -2029,123 +1989,70 @@ fun InAppPlayerScreen(
                             }
                         }
                     }
-                    if (embedKeyboardMode && embedRunning && embedOsdVisible && !seekActive) {
+                    if (embedKeyboardMode && embedRunning && (embedOsdVisible || seekActive)) {
                         val status = embedStatus
-                        val durMs = ((status?.durationSeconds ?: 0.0) * 1000).toLong()
+                        val durMs = if (seekActive) {
+                            seekDurationMs
+                        } else {
+                            ((status?.durationSeconds ?: 0.0) * 1000).toLong()
+                        }
                         val posMs = ((status?.positionSeconds ?: 0.0) * 1000).toLong()
-                        val fraction = if (durMs > 0) (posMs.toFloat() / durMs.toFloat()).coerceIn(0f, 1f) else 0f
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .background(
-                                    Brush.verticalGradient(listOf(Color.Transparent, Color(0xAA000000), Color(0xF2000000)))
-                                )
-                                .padding(start = 40.dp, end = 40.dp, top = 70.dp, bottom = 30.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                AppText(
-                                    text = embedSeekBadge
-                                        ?: when {
-                                            status == null -> l("A carregar o vídeo…", "Loading video…")
-                                            status.paused -> l("Pausado", "Paused")
-                                            else -> l("A reproduzir", "Playing")
-                                        },
-                                    size = 17.sp,
-                                    weight = FontWeight.Bold,
-                                    color = Color.White,
-                                    maxLines = 1
-                                )
-                                if (status != null) {
-                                    AppText(
-                                        text = "${formatClock(posMs)} / ${formatClock(durMs)}",
-                                        size = 13.sp,
-                                        weight = FontWeight.SemiBold,
-                                        color = Color(0xFFC7CEDB),
-                                        maxLines = 1
-                                    )
-                                }
-                                Spacer(modifier = Modifier.weight(1f))
-                                AppText(
-                                    text = if (introActive) {
-                                        l("Baixo: opções · Pular abertura: Baixo + OK", "Down: options · Skip intro: Down + OK")
-                                    } else if (embedExtraActions(embedTracks).isEmpty()) {
-                                        l("Cima: barra de tempo · Baixo: opções · Segure OK: cursor", "Up: timeline · Down: options · Hold OK: cursor")
-                                    } else {
-                                        l("Cima: barra de tempo · Baixo: opções · Segure OK: cursor", "Up: timeline · Down: options · Hold OK: cursor")
-                                    },
-                                    size = 11.sp,
-                                    weight = FontWeight.Medium,
-                                    color = Color(0xFFC7CEDB),
-                                    maxLines = 1
-                                )
-                            }
-                            if (embedExtrasOpen) {
-                                val baseActions = embedExtraActions(embedTracks)
-                                val activeText = embedTracks.text.firstOrNull { it.active }?.label?.let { localizeTrackLabel(it) }
-                                val activeAudio = embedTracks.audio.firstOrNull { it.active }?.label?.let { localizeTrackLabel(it) }
-                                val extraLabels = buildList {
-                                    if (introActive) add(l("Pular abertura", "Skip intro"))
-                                    add(
-                                        if (introMarkStart == null) l("Marcar intro: início", "Mark intro: start")
-                                        else l("Marcar intro: fim", "Mark intro: end")
-                                    )
-                                    baseActions.forEach { action ->
-                                        add(
-                                            when (action) {
-                                                EmbedExtraAction.TEXT ->
-                                                    if (activeText != null) "CC: $activeText" else l("CC: desligado", "CC: off")
-                                                EmbedExtraAction.AUDIO ->
-                                                    if (activeAudio != null) "${l("Áudio", "Audio")}: $activeAudio"
-                                                    else l("Áudio: padrão", "Audio: default")
-                                            }
-                                        )
+                        val actualMs = if (seekActive) {
+                            posMs.coerceIn(0L, seekDurationMs.coerceAtLeast(1L))
+                        } else {
+                            posMs.coerceIn(0L, durMs.coerceAtLeast(1L))
+                        }
+                        val baseActions = embedExtraActions(embedTracks)
+                        val activeText = embedTracks.text.firstOrNull { it.active }?.label?.let { localizeTrackLabel(it) }
+                        val activeAudio = embedTracks.audio.firstOrNull { it.active }?.label?.let { localizeTrackLabel(it) }
+                        val extraLabels = buildList {
+                            if (introActive) add(l("Pular abertura", "Skip intro"))
+                            baseActions.forEach { action ->
+                                add(
+                                    when (action) {
+                                        EmbedExtraAction.TEXT ->
+                                            if (activeText != null) "CC: $activeText" else l("CC: desligado", "CC: off")
+                                        EmbedExtraAction.AUDIO ->
+                                            if (activeAudio != null) "${l("Áudio", "Audio")}: $activeAudio"
+                                            else l("Áudio: padrão", "Audio: default")
                                     }
-                                }
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    extraLabels.forEachIndexed { position, label ->
-                                        val selected = position == embedExtrasIndex.coerceIn(0, extraLabels.lastIndex)
-                                        val shape = RoundedCornerShape(8.dp)
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(shape)
-                                                .background(if (selected) MultiFlixColors.Accent else Color(0x66000000))
-                                                .border(1.dp, if (selected) Color.White else Color(0x33FFFFFF), shape)
-                                                .padding(horizontal = 12.dp, vertical = 7.dp)
-                                        ) {
-                                            AppText(
-                                                text = label,
-                                                size = 12.sp,
-                                                weight = FontWeight.SemiBold,
-                                                color = Color.White,
-                                                maxLines = 1
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(6.dp)
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(Color(0x55FFFFFF))
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(fraction)
-                                        .fillMaxHeight()
-                                        .background(MultiFlixColors.Accent)
                                 )
                             }
                         }
+                        val liveHint = if (introActive) {
+                            l(
+                                "Cima: barra de tempo · Baixo: opções · Pular abertura: Baixo + OK",
+                                "Up: timeline · Down: options · Skip intro: Down + OK"
+                            )
+                        } else {
+                            l(
+                                "Cima: barra de tempo · Baixo: opções · Segure OK: cursor",
+                                "Up: timeline · Down: options · Hold OK: cursor"
+                            )
+                        }
+                        EmbedTimelinePanel(
+                            title = currentAction.title,
+                            subtitle = "${localizeTrackLabel(current.language.label)} · ${localizeTrackLabel(current.channel.label)} · ${l("player da fonte", "source player")}",
+                            badge = embedSeekBadge,
+                            statusLabel = when {
+                                status == null -> l("A carregar o vídeo…", "Loading video…")
+                                status.paused -> l("Pausado", "Paused")
+                                else -> l("A reproduzir", "Playing")
+                            },
+                            actualMs = actualMs,
+                            selectedMs = if (seekActive) seekTargetMs else actualMs,
+                            durationMs = if (seekActive) seekDurationMs else durMs,
+                            previewing = seekActive,
+                            holding = seekDir != 0,
+                            stage = seekStage,
+                            quickNavOpen = seekQuickNav,
+                            quickNavIndex = seekQuickNavIndex,
+                            hint = if (seekActive) seekPanelHint(seekQuickNav) else liveHint,
+                            extrasOpen = embedExtrasOpen && !seekActive,
+                            extraLabels = extraLabels,
+                            extraIndex = embedExtrasIndex.coerceIn(0, (extraLabels.size - 1).coerceAtLeast(0)),
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                        )
                     }
                     embedTrackPicker?.let { pickerAction ->
                         val pickerOptions = trackPickerOptions(pickerAction, embedTracks, l("Desligado", "Off"))
@@ -2153,21 +2060,6 @@ fun InAppPlayerScreen(
                             action = pickerAction,
                             options = pickerOptions,
                             selectedIndex = embedTrackPickerIndex.coerceIn(0, (pickerOptions.size - 1).coerceAtLeast(0))
-                        )
-                    }
-                    if (seekActive) {
-                        val status = embedStatus
-                        val actualMs = if (status != null) (status.positionSeconds * 1000.0).toLong() else seekOriginalMs
-                        SeekPanel(
-                            selectedMs = seekTargetMs,
-                            actualMs = actualMs,
-                            durationMs = seekDurationMs,
-                            holding = seekDir != 0,
-                            stage = seekStage,
-                            quickNavOpen = seekQuickNav,
-                            quickNavIndex = seekQuickNavIndex,
-                            hint = seekPanelHint(seekQuickNav),
-                            modifier = Modifier.align(Alignment.BottomCenter)
                         )
                     }
                     if (cursorReady && cursorVisible && embedRunning) {
@@ -2590,7 +2482,7 @@ fun InAppPlayerScreen(
                         )
                     }
                     Row(
-                        modifier = Modifier.then(controlsWrap.wrapModifier(7) { idx ->
+                        modifier = Modifier.then(controlsWrap.wrapModifier(6) { idx ->
                             when (idx) {
                                 3 -> subtitlesAvailable
                                 4 -> introActive
@@ -2655,26 +2547,16 @@ fun InAppPlayerScreen(
                             )
                         }
                         PlayerCircleButton(
-                            icon = Icons.Filled.Add,
-                            label = if (introMarkStart == null) l("Marcar intro", "Mark intro") else l("Marcar fim", "Mark end"),
-                            onClick = { markIntroSegmentPoint() },
-                            focusRequester = controlsWrap.requester(5),
-                            onFocused = {
-                                interactionTick++
-                                controlsWrap.onFocusedChange(5, true)
-                            }
-                        )
-                        PlayerCircleButton(
                             icon = Icons.AutoMirrored.Filled.PlaylistPlay,
                             label = l("Canais e idiomas", "Channels and languages"),
                             onClick = {
                                 resolveError = null
                                 overlay = PlayerOverlay.PICKER
                             },
-                            focusRequester = controlsWrap.requester(6),
+                            focusRequester = controlsWrap.requester(5),
                             onFocused = {
                                 interactionTick++
-                                controlsWrap.onFocusedChange(6, true)
+                                controlsWrap.onFocusedChange(5, true)
                             }
                         )
                     }
@@ -3565,6 +3447,340 @@ private fun PlayerCircleButton(
             color = if (focused) Color.White else MultiFlixColors.TextSecondary,
             maxLines = 1
         )
+    }
+}
+
+@Composable
+private fun EmbedTimelinePanel(
+    title: String,
+    subtitle: String,
+    badge: String?,
+    statusLabel: String,
+    actualMs: Long,
+    selectedMs: Long,
+    durationMs: Long,
+    previewing: Boolean,
+    holding: Boolean,
+    stage: Int,
+    quickNavOpen: Boolean,
+    quickNavIndex: Int,
+    hint: String,
+    extrasOpen: Boolean,
+    extraLabels: List<String>,
+    extraIndex: Int,
+    modifier: Modifier = Modifier
+) {
+    val safeDuration = durationMs.coerceAtLeast(1L)
+    val actualFraction = (actualMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+    val selectedFraction = if (previewing) {
+        (selectedMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+    } else {
+        actualFraction
+    }
+    val deltaMs = selectedMs - actualMs
+    val deltaSeconds = (deltaMs / 1000.0).roundToLong()
+    val deltaRoundedMs = deltaSeconds * 1000L
+    val remainingMs = (durationMs - selectedMs).coerceAtLeast(0L)
+    val speedLevel = seekSpeedLevel(stage, holding)
+    val deltaLabel = when {
+        deltaSeconds > 0L -> "+${formatClock(deltaRoundedMs)}"
+        deltaSeconds < 0L -> "−${formatClock(-deltaRoundedMs)}"
+        else -> formatClock(0)
+    }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xB3000000), Color(0xF505070C))))
+            .padding(start = 40.dp, end = 40.dp, top = 70.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                AppText(text = title, size = 17.sp, weight = FontWeight.Bold, color = Color.White, maxLines = 1)
+                AppText(text = subtitle, size = 12.sp, weight = FontWeight.Medium, color = Color(0xFFC7CEDB), maxLines = 1)
+            }
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(1.dp)
+            ) {
+                AppText(
+                    text = badge ?: statusLabel,
+                    size = 13.sp,
+                    weight = FontWeight.Bold,
+                    color = if (badge != null) MultiFlixColors.AccentWarm else Color.White,
+                    maxLines = 1
+                )
+                AppText(
+                    text = "${formatClock(actualMs)} / ${formatClock(durationMs)}",
+                    size = 12.sp,
+                    weight = FontWeight.SemiBold,
+                    color = Color(0xFFC7CEDB),
+                    maxLines = 1
+                )
+            }
+        }
+        if (extrasOpen && extraLabels.isNotEmpty()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                extraLabels.forEachIndexed { position, label ->
+                    val selected = position == extraIndex.coerceIn(0, extraLabels.lastIndex)
+                    val shape = RoundedCornerShape(8.dp)
+                    Box(
+                        modifier = Modifier
+                            .clip(shape)
+                            .background(if (selected) MultiFlixColors.Accent else Color(0x66000000))
+                            .border(1.dp, if (selected) Color.White else Color(0x33FFFFFF), shape)
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    ) {
+                        AppText(
+                            text = label,
+                            size = 12.sp,
+                            weight = FontWeight.SemiBold,
+                            color = Color.White,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+        if (previewing) {
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        AppText(
+                            text = l("PROCURAR", "SEEK"),
+                            size = 11.sp,
+                            weight = FontWeight.Black,
+                            color = MultiFlixColors.Accent
+                        )
+                        if (deltaSeconds != 0L) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(PillCorner)
+                                    .background(Color(0x33FFFFFF))
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                AppText(
+                                    text = deltaLabel,
+                                    size = 11.sp,
+                                    weight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                        if (speedLevel > 0) {
+                            AppText(
+                                text = "›".repeat(speedLevel),
+                                size = 17.sp,
+                                weight = FontWeight.Black,
+                                color = MultiFlixColors.AccentWarm,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    AppText(
+                        text = formatClock(selectedMs),
+                        size = 34.sp,
+                        weight = FontWeight.Black,
+                        color = Color.White,
+                        maxLines = 1
+                    )
+                }
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
+                    AppText(
+                        text = "${l("Agora", "Now")} ${formatClock(actualMs)}",
+                        size = 12.sp,
+                        weight = FontWeight.Medium,
+                        color = MultiFlixColors.TextSecondary,
+                        maxLines = 1
+                    )
+                    AppText(
+                        text = "${l("Total", "Total")} ${formatClock(durationMs)}",
+                        size = 12.sp,
+                        weight = FontWeight.Medium,
+                        color = MultiFlixColors.TextSecondary,
+                        maxLines = 1
+                    )
+                    AppText(
+                        text = "${l("Restam", "Left")} ${formatClock(remainingMs)}",
+                        size = 13.sp,
+                        weight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1
+                    )
+                }
+            }
+            TimelineTrack(
+                actualFraction = actualFraction,
+                selectedFraction = selectedFraction,
+                previewing = true
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                AppText(text = "0:00", size = 11.sp, weight = FontWeight.Medium, color = MultiFlixColors.TextMuted)
+                if (deltaSeconds != 0L) {
+                    AppText(
+                        text = if (deltaSeconds > 0L) "→ +${formatClock(deltaRoundedMs)}" else "← −${formatClock(-deltaRoundedMs)}",
+                        size = 11.sp,
+                        weight = FontWeight.SemiBold,
+                        color = Color(0xFFC7CEDB)
+                    )
+                }
+                AppText(text = formatClock(durationMs), size = 11.sp, weight = FontWeight.Medium, color = MultiFlixColors.TextMuted)
+            }
+            if (quickNavOpen) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    AppText(
+                        text = l("Ir para:", "Go to:"),
+                        size = 12.sp,
+                        weight = FontWeight.SemiBold,
+                        color = Color(0xFFC7CEDB)
+                    )
+                    QuickNavChip(
+                        label = l("Início", "Beginning"),
+                        selected = quickNavIndex == 0,
+                        icon = Icons.Filled.Replay10
+                    )
+                    QuickNavChip(
+                        label = l("Fim", "End"),
+                        selected = quickNavIndex == 1,
+                        icon = Icons.Filled.Forward10
+                    )
+                }
+            }
+        } else {
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    AppText(
+                        text = l("BARRA DE TEMPO", "TIMELINE"),
+                        size = 11.sp,
+                        weight = FontWeight.Black,
+                        color = MultiFlixColors.Accent
+                    )
+                    AppText(
+                        text = formatClock(actualMs),
+                        size = 34.sp,
+                        weight = FontWeight.Black,
+                        color = Color.White,
+                        maxLines = 1
+                    )
+                }
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
+                    AppText(
+                        text = "${l("Total", "Total")} ${formatClock(durationMs)}",
+                        size = 12.sp,
+                        weight = FontWeight.Medium,
+                        color = MultiFlixColors.TextSecondary,
+                        maxLines = 1
+                    )
+                    AppText(
+                        text = "${l("Restam", "Left")} ${formatClock((durationMs - actualMs).coerceAtLeast(0L))}",
+                        size = 13.sp,
+                        weight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1
+                    )
+                }
+            }
+            TimelineTrack(
+                actualFraction = actualFraction,
+                selectedFraction = actualFraction,
+                previewing = false
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                AppText(text = "0:00", size = 11.sp, weight = FontWeight.Medium, color = MultiFlixColors.TextMuted)
+                AppText(text = formatClock(durationMs), size = 11.sp, weight = FontWeight.Medium, color = MultiFlixColors.TextMuted)
+            }
+        }
+        AppText(
+            text = hint,
+            size = 11.sp,
+            weight = FontWeight.Medium,
+            color = Color(0xFFC7CEDB),
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun TimelineTrack(
+    actualFraction: Float,
+    selectedFraction: Float,
+    previewing: Boolean
+) {
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(34.dp)
+    ) {
+        val cy = size.height / 2f
+        val trackHeight = 8.dp.toPx()
+        val trackRadius = CornerRadius(trackHeight / 2f, trackHeight / 2f)
+        drawRoundRect(
+            color = Color(0x55FFFFFF),
+            topLeft = Offset(0f, cy - trackHeight / 2f),
+            size = Size(size.width, trackHeight),
+            cornerRadius = trackRadius
+        )
+        drawRoundRect(
+            color = MultiFlixColors.Accent,
+            topLeft = Offset(0f, cy - trackHeight / 2f),
+            size = Size(size.width * selectedFraction, trackHeight),
+            cornerRadius = trackRadius
+        )
+        if (previewing) {
+            val actualX = size.width * actualFraction
+            drawLine(
+                color = Color.White,
+                start = Offset(actualX, cy - 9.dp.toPx()),
+                end = Offset(actualX, cy + 9.dp.toPx()),
+                strokeWidth = 2.dp.toPx()
+            )
+        }
+        val selectedX = size.width * selectedFraction
+        drawCircle(color = Color.White, radius = 10.dp.toPx(), center = Offset(selectedX, cy))
+        drawCircle(color = MultiFlixColors.Accent, radius = 6.dp.toPx(), center = Offset(selectedX, cy))
     }
 }
 
