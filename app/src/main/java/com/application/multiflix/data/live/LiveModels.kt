@@ -34,7 +34,7 @@ enum class LiveGroup {
         }
 }
 
-/** One entry of the public M3UPT playlist with the HTTP headers its stream needs. */
+/** One entry of the public IPTV playlist with the HTTP headers its stream needs. */
 data class LiveChannel(
     val id: String,
     val name: String,

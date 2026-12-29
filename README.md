@@ -1,12 +1,12 @@
 # MultiFlix TV
 
 Native Android TV / Google TV client written in Kotlin with Jetpack Compose for TV.
-MultiFlix is the app brand. The default and only preset content source is the
-public site at `https://www.pobreflix.mba/` (upstream source domain, required).
+MultiFlix is the app brand. The default and only preset content source is a
+public content site configured in the active source profile (upstream source domain, required).
 The source is configurable. If the site moves to a new address, the app follows the
 redirect, confirms the source identity, adopts the new HTTPS address silently and
 saves it in the active profile (the old address stays as an alternate). Existing
-installs that still store the old `https://www.pobreflix.here/` default move to the
+installs that still store a legacy default address move to the
 current default at startup with no message on screen.
 
 The app is an unofficial personal client. It reads the public catalogue pages
@@ -18,7 +18,7 @@ app screen, with the rest of the page hidden and native overlay controls.
 
 ## v1.2.7 — Auto source domain, selectable seek timeline, CC list scroll, fixed APK name (2026-12-28)
 
-- Auto source domain: when the source redirects to a new HTTPS address that confirms the source identity (title/site name marker), the app adopts the new base URL silently and saves it in the active profile (old URL kept as alternate). Details, catalogue and playback continue with no message on screen. Existing installs with the old `https://www.pobreflix.here/` default move to `https://www.pobreflix.mba/` at startup; the health check follows cross-host redirects and verifies identity on the final page.
+- Auto source domain: when the source redirects to a new HTTPS address that confirms the source identity (title/site name marker), the app adopts the new base URL silently and saves it in the active profile (old URL kept as alternate). Details, catalogue and playback continue with no message on screen. Existing installs with a legacy default address move to the current default at startup; the health check follows cross-host redirects and verifies identity on the final page.
 - Selectable seek timeline: while the timeline is selected, Left/Right preview 5 s per tap; holding accelerates in timed stages (about 20 s/s to 30 min/s); Up opens quick navigation (Início / Fim) and OK selects the endpoint; OK confirms, Back cancels (play state restored), idle preview auto-confirms after 6 s (never during quick navigation). The overlay shows selected time, current time, total, remaining, a distinct selected knob, an actual-position marker, direction and speed chevrons. It never starts another episode at the end. Down (CC/audio), OK play/pause and ±10 s clicks stay available when the timeline is not selected. Works on the native player (Up shows controls, Up moves focus to the timeline, OK or Left/Right opens it) and source-player channels (Up shows the OSD, Up again selects the timeline).
 - CC/audio picker list: now a lazy list that scrolls to the selected row, so the active language/option stays on screen even on long lists. Back closes the list again.
 - Fixed APK asset name: the release workflow uploads `multiflix-tv.apk` on every release, so `https://github.com/pagamim/multiflix-tv/releases/latest/download/multiflix-tv.apk` stays permanent; the in-app updater derives the version from the release tag for that asset and still accepts older `multiflix-tv-<versionCode>.apk` assets.
@@ -44,7 +44,7 @@ app screen, with the rest of the page hidden and native overlay controls.
 ## v1.2.3 — What's new popup, track picker, 1 s hold seek (2026-12-27)
 
 - "Novidades" / "What's new" popup: shown once after the app updates to a new version, with a short list of the changes. Fresh installs do not show it; the last seen version is stored in DataStore.
-- Player track picker: DOWN opens the options row (CC / Áudio), OK opens a popup list of every track reported by the provider. For subtitles the list ends with **Desligado** / **Off**; the active track is marked "Atual" / "Current". Up/Down chooses, OK applies, Back returns to the options row. The same logic works on Dublado (JW Player tracks) and Legendado (vidsrc/stellar subtitle list).
+- Player track picker: DOWN opens the options row (CC / Áudio), OK opens a popup list of every track reported by the provider. For subtitles the list ends with **Desligado** / **Off**; the active track is marked "Atual" / "Current". Up/Down chooses, OK applies, Back returns to the options row. The same logic works on direct player tracks and embedded player subtitle lists.
 - Hold Left/Right while playing to seek at 1 second per step; a single click still jumps 10 s and fast clicks stack (20 s, 30 s, ...). The OSD shows the position and the `± s` seek preview; release stops seeking.
 - Recently opened titles are published to the TV provider (Watch Next programs plus a "MultiFlix" preview channel with the same tiles) for launchers that show rows from installed apps. **Limit:** the stock Google TV home only shows rows from apps approved by Google, so on Google TV the rows are stored but not shown.
 
@@ -52,14 +52,14 @@ app screen, with the rest of the page hidden and native overlay controls.
 
 Includes the v1.2.1 work (never released on its own: §13 player fixes — no dead subtitle selector, reliable return from cursor mode, Teclas default — plus masked advanced-settings password, English UI completion, real catalog sorts and data-preservation hardening) and:
 
-- Player DOWN options now list the provider's real tracks: JW Player captions and audio (e.g. Canal 1 Dublado captions `Portuguese`/`Romanian`, audio `English`/`Portuguese`) and the vidsrc/stellar subtitle list (Legendado and Canal 2; `CC: <subtitle file>` or `CC: desligado`). OK cycles and switches the provider's active caption/audio track. Providers that expose no audio languages (vidsrc/stellar) show only the CC option.
-- The provider's own "Voltar" pill on superflix (Canal 2) is hidden while watching; playback is untouched.
+- Player DOWN options now list the provider's real tracks: JW Player captions and audio (e.g. Canal 1 Dublado captions `Portuguese`/`Romanian`, audio `English`/`Portuguese`) and the embedded player's subtitle list (Legendado and Canal 2; `CC: <subtitle file>` or `CC: desligado`). OK cycles and switches the provider's active caption/audio track. Providers that expose no audio languages show only the CC option.
+- The provider's own "Voltar" pill on embedded channels (Canal 2) is hidden while watching; playback is untouched.
 - Home "Ver tudo" is now a tile after the last card of each mapped row (Filmes Online, Séries Online, Filmes/Séries mais bem avaliados, category rows). It appears and takes focus only when RIGHT is pressed on the last card; OK opens the matching Filmes/Séries tab (with its sort) or the genre catalog. The header chip was removed.
 
 ## v1.2.0 — MultiFlix (2026-12-26)
 
 - Brand: MultiFlix (`com.application.multiflix`), new launcher icon, brand mark and TV banner; default source profile
-  `principal` ("Fonte principal") keeps the upstream source URL `https://www.pobreflix.here/` and identity marker `pobreflix`.
+  `principal` ("Fonte principal") keeps the upstream source URL and the configured site identity marker.
 - Settings: top-level Idioma (Português / English), Atualizações and Sobre; server/profile/remote/playback/home-row options moved to
   "Configurações avançadas" protected by password `flixadmin`.
 - Home hero: 3 s slideshow with new series/movies first (popular fallback); arrows and dots next to "Minha Lista".
@@ -84,7 +84,7 @@ Includes the v1.2.1 work (never released on its own: §13 player fixes — no de
 - Filter by service (Buscar, Filmes, Séries): these screens have a "Serviço" chip
   row: Todos (regular source results), Netflix, Prime Video, Disney+, HBO Max and
   Apple TV+. The catalogs come from the public platform pages of
-  `www.pobreflixtv.productions/plataforma/<slug>` and ship as a bundled index
+  the companion catalogue site's public service pages and ship as a bundled index
   (`assets/platforms.json`, 15,265 titles, snapshot of 2026-12-25: Netflix 3,967;
   Prime Video 6,807; Disney+ 1,367; HBO Max 1,581; Apple TV+ 1,543). In Buscar the
   subtitle shows the service and the number of titles; Tudo/Filmes/Séries still
@@ -143,7 +143,7 @@ Includes the v1.2.1 work (never released on its own: §13 player fixes — no de
   public player page through a locked-down helper WebView, and play from the
   original source.
 - TV em Directo (live TV tab):
-  - Canais de Portugal: channels from the public M3UPT list (https://m3upt.com/iptv)
+  - Canais de Portugal: channels from a public IPTV playlist
     in the groups TV (general channels, news, sport...), Rádios, Beachcam and
     Outros (Fallback). VOD, test and adult groups are skipped. Channels marked
     DRM (ClearKey) or plain HTTP are listed dimmed and cannot be played; the app
@@ -151,7 +151,7 @@ Includes the v1.2.1 work (never released on its own: §13 player fixes — no de
   - Canais do Brasil: TV/Fallback channels with a Brazilian EPG id or name.
   - Jogos de Futebol: sports channels plus football programmes from the next
     72 h of the EPG.
-  - EPG from https://m3upt.com/epg (XMLTV, gzip) with "Agora" / "A seguir",
+  - EPG from the public IPTV guide (XMLTV, gzip) with "Agora" / "A seguir",
     progress bar and per-channel guide (UP in the player). The list is cached
     on the device for 6 h and the guide for 12 h (first EPG parse takes about
     40-50 s on the TV; later opens use the cache).
@@ -186,9 +186,8 @@ Includes the v1.2.1 work (never released on its own: §13 player fixes — no de
     provider's main video is `playing` (`embedPlaying`). If the video is still paused
     2.5 s after the provider iframe mounts, the app sends up to two center taps (70 ms
     each, 4 s apart) — the same synthetic tap as the TV cursor. If the provider already
-    plays, the tap is skipped so it cannot pause the video; providers whose host
-    contains `streambetter` or `cloudflare` are never tapped automatically (Turnstile
-    stays untouched). Manual channel starts keep the flag off and wait for OK. The
+    plays, the tap is skipped so it cannot pause the video; providers whose host matches known
+    challenge/CDN patterns are never tapped automatically (Turnstile stays untouched). Manual channel starts keep the flag off and wait for OK. The
     source player script waits for DOMContentLoaded and retries the token/jQuery lookup
     (40 × 150 ms) before reporting a stream error, fixing the auto-next race when the
     source replaces its player frame ("A fonte não informou o token do player.").
@@ -301,7 +300,7 @@ device.
   certificate SHA-256 `51bea0fa430765fef662d5ca387f6ff026bf42353776d67156da87278609e47d`
   (equals the release keystore), versionCode 10100, versionName 1.1.0. Copied to
   `docs/multiflix-tv.apk`. New tests: `StreamModelsTest` (embed status, seek click
-  stacking), `LiveModelsTest` (M3U parse, EPG parse, Brazil/football filters,
+  stacking), `LiveModelsTest` (public M3U parse, EPG parse, Brazil/football filters,
   football events), `AppUpdaterTest` (release JSON parse, version compare, digest).
 - TV: release APK installed 2026-12-26 18:40 UTC after one `adb uninstall` of the old
   debug-key app (data reset once). Release tested on the TV:
@@ -315,7 +314,7 @@ device.
     DRM message; RTP 1 plays in ExoPlayer (MediaCodec c2.amlogic.avc.decoder; only an
     audio sink error because this TV has no audio output); overlay shows "EM DIRETO ·
     RTP 1 · 1 / 157".
-  - Embed keyboard mode on "Adhure Hum Adhure Tum" (Dublado Canal 1, vaiquecol): paused
+  - Embed keyboard mode on "Adhure Hum Adhure Tum" (Dublado Canal 1, embedded player): paused
     at 00:05; RIGHT → badge "+10 s", time 00:15; RIGHT×2 fast → badge "+20 s", time
     00:35; LEFT×3 fast → badge "−30 s", time 00:05; OK plays (badge "Reproduzir", time
     advances) and pauses (badge "Pausar"); top bar shows "teclas" and the new hints.
@@ -357,14 +356,14 @@ device.
 - Autoplay auto-start fix (15:49 build):
   - Debug build (24,228,380 bytes, SHA-256 `d7ff4f1f…`, built 15:31 UTC,
     installed 15:32:01 UTC while the TV was idle): episode "Dexter: Ressurreição
-    dublado (2025) · T2 E6" → T2 E7 on Dublado Canal 1 (vaiquecol), seeked to
+    dublado (2025) · T2 E6" → T2 E7 on Dublado Canal 1 (embedded player), seeked to
     1:04:04 / 1:04:39: `media ended dur=3879` 15:38:40.091, frame-ready/options
-    ×2 15:38:51–53, stream `dyn:episode:287225:vaiquecol` 15:38:53.995,
+    ×2 15:38:51–53, stream `dyn:episode:287225:provider` 15:38:53.995,
     embed-ready 15:38:54.371, `auto-start tap attempt=1` 15:38:56.940, `media
     playing dur=3421` 15:38:57.874, `auto-start skipped: playing` 15:38:57.920.
     T2 E7 started playing automatically.
   - Debug build, movie suggestion: "Adhure Hum Adhure Tum" → "Vingadores:
-    Doutor Destino" on Dublado Canal 1 (vaiquecol), seeked to 1:58:50 / 1:59:32:
+    Doutor Destino" on Dublado Canal 1 (embedded player), seeked to 1:58:50 / 1:59:32:
     `media ended dur=7172` 15:43:37.737, frame-ready/options ×2 15:43:44–46,
     stream `1065899` 15:43:46.789, embed-ready 15:43:47.183, `auto-start tap
     attempt=1` 15:43:49.782, `media playing dur=8942` 15:43:51.042, `auto-start
@@ -374,7 +373,7 @@ device.
     press started playback (`media playing dur=7172` 15:42:38.297).
   - No `A fonte não informou o token do player.` in logcat; no `FATAL EXCEPTION`.
   - Release build (15:49 UTC, installed 15:49:56 UTC): manual start of "Adhure Hum
-    Adhure Tum" (Dublado Canal 1, vaiquecol) stayed paused at 0 s (Play button) and
+    Adhure Tum" (Dublado Canal 1, embedded player) stayed paused at 0 s (Play button) and
     started after one OK press (audio player started 15:52:41.506; provider clock
     00:28 at 15:53:13, 01:14 at 15:53:57, 02:20 at 15:55:03). Seek to the end
     (~15:55:16; 1:59:32 / 1:59:32, Replay): countdown card "Sugestão do Mais
@@ -406,13 +405,13 @@ device.
     video the app shows a 5-second countdown card; then the next title opens
     with the same idioma and canal.
     - Episode: "Dexter: Ressurreição dublado (2025) · T2 E6" (Dublado Canal 1,
-      vaiquecol) seeked to 1:03:59 of 1:04:39; log `media ended dur=3879` at
+      embedded player) seeked to 1:03:59 of 1:04:39; log `media ended dur=3879` at
       14:47:39; recording frames show "Próximo episódio … T2 E7 … começa em 5s /
-      3s / 1s" → "A seguir" → options, stream `dyn:episode:287225:vaiquecol`,
+      3s / 1s" → "A seguir" → options, stream `dyn:episode:287225:provider`,
       embed-ready at 14:47:50 (Dublado · Canal 1). One OK on the provider
       poster started playback (JW controls showed 00:32 / 57:01; audio focus
       requested).
-    - Movie suggestion: "Adhure Hum Adhure Tum" (Dublado Canal 1, vaiquecol)
+    - Movie suggestion: "Adhure Hum Adhure Tum" (Dublado Canal 1, embedded player)
       seeked to 1:58:16 of 1:59:32; log `media ended dur=7172`; countdown card
       "Sugestão do Mais assistidos / Vingadores: Doutor Destino / … começa em
       1s" (`/tmp/hump/ms1.jpg`) → "A seguir" → new page with the same idioma and
@@ -422,7 +421,7 @@ device.
       tags each message with a frame id; the app ignores replaced frames and
       repeats a pending play/embed command once for the new frame. After the
       rebuild the same test logged frame-ready, options, frame-ready, options,
-      stream 1065899 (vaiquecol), embed-ready (15:08:09–10) and the provider
+      stream 1065899 (embedded player), embed-ready (15:08:09–10) and the provider
       player of "Vingadores: Doutor Destino" was on screen (paused poster with
       the play icon, as on a manual channel start).
     - Note: in the 15:04 build the provider player started paused; after the
@@ -464,7 +463,7 @@ device.
     3 `Davey! duration` frames and 2 "Skipped frames" lines.
   - Embed cursor auto-hide (release APK rebuilt at 01:46 UTC, installed 01:46:39,
     cold start +1s211ms): "O Segredo de Um Milhão de Dólares: México · T1 E1" was
-    started on Canal 1 Dublado (vaiquecol embed). At 14 s after start the screen
+    started on Canal 1 Dublado (embedded player). At 14 s after start the screen
     showed the video with no cursor, no top bar and no hint. One D-pad RIGHT
     press plus an immediate device-side capture showed the cursor next to the
     player's pause icon, with the top bar and hint. A capture 2.5 s after the
@@ -475,7 +474,7 @@ device.
     (2 title lines + 1 subtitle line; loading placeholders match; row headers
     keep 36 dp), so a row does not change height when the focus moves or when
     its content arrives. On the TV ("Dexter: Ressurreição dublado (2025) · T2
-    E6", Dublado Canal 1, vaiquecol/JW Player): a long OK press entered scrub
+    E6", Dublado Canal 1, embedded player): a long OK press entered scrub
     mode (hint "Direcional: ajustar o tempo · OK: fixar · Voltar: cancelar",
     bright guide line); two D-pad RIGHT presses moved the player's drag
     tooltip to 30:06 with the progress at the cursor; OK committed the seek
@@ -484,16 +483,14 @@ device.
     Screenshots `/tmp/pq-s0.jpg`-`s9.jpg`, `/tmp/pq-h0.jpg`, `/tmp/pq-h1.jpg`.
 - Earlier playback checks (debug build, same day): "Assistir" opened the in-app
   picker (Dublado/Legendado, Canal 1-4 on Dublado, Canal 1 + Legendas
-  Português/Desligado on Legendado). Canal 1 Dublado (embedded vaiquecol player)
+  Português/Desligado on Legendado). Canal 1 Dublado (embedded third-party player)
   played full-screen with the native top bar, cursor, OK pause and Back to the
-  picker; Legendado Canal 1 (embedded vidsrc player) also played ("Legendado ·
+  picker; Legendado Canal 1 (embedded third-party player) also played ("Legendado ·
   Canal 1 · player da fonte"). No crash.
 - Live source check: for the tested title the source player lists Dublado
-  channels (vaiquecol, vaiquecol dyn, superflix, streambetter) and Legendado
-  (vidsrc); all returned embed pages, not HLS/MP4. A desktop `curl` check showed:
-  vaiquecol uses a packed player setup, superflix loads a script from
-  `xn--bnos-hoaxt.best`, streambetter answers with a Cloudflare Turnstile page,
-  vidsrc loads obfuscated scripts and `disable-devtool.js`.
+  channels (several embedded player providers) and Legendado
+  (another embedded player); all returned embed pages, not HLS/MP4. A desktop
+  `curl` check showed packed player setup, obfuscated scripts and challenge pages.
 
 ### What was not verified
 
@@ -516,12 +513,9 @@ device.
 - Native ExoPlayer playback with subtitles on the device: no channel tried
   returned an HLS/MP4 address (all returned embed pages). The HLS/MP4 path,
   the caption mapping and the validation rules are covered by unit tests only.
-- Embed providers other than vaiquecol: vidsrc playback was verified earlier on
-  the debug build; superflix playback is not verified; streambetter failed in
-  the hybrid player (Cloudflare Turnstile, not solved). Autoplay auto-start was
-  verified on vaiquecol only (episode and movie suggestion); vidsrc and
-  superflix auto-start were not tested. The auto-start host gate never taps
-  streambetter/cloudflare hosts.
+- Embed providers: only one embedded player was fully verified on the device.
+  Playback and autoplay auto-start on the other embedded providers were not
+  tested. The auto-start host gate never taps challenge/CDN hosts.
 - The provider player's own controls (play/pause, seek, settings, CC, fullscreen)
   belong to the provider and were not tested beyond tap-to-pause through the
   cursor.
@@ -597,12 +591,12 @@ states and remote manifest rules.
 
 - Every play action resolves to `PlaybackAction.OpenSourcePage` (the public
   playback page of the active source). MultiFlix publishes no documented media
-  endpoint. The playback page embeds the source's player (plenoflu.com), which
+  endpoint. The playback page embeds the source's player (hosted on the source player origin), which
   owns the Dublado/Legendado tabs, channels and subtitle files.
 - The player works in two steps. A helper WebView loads the public playback
   page in a locked-down configuration (HTTPS only, no mixed content, no file
   access, no geolocation/camera/microphone, no TLS bypass, new windows blocked).
-  A small script runs only in the player frame origin (`https://plenoflu.com`,
+  A small script runs only in the player frame origin (limited to the source player host,
   AndroidX WebKit origin rules) and reads the channel list the page itself
   renders. When a channel is chosen, the script asks the page's own arena API
   for that channel (the same request the page's click handler makes) and posts
@@ -611,8 +605,8 @@ states and remote manifest rules.
   source; the helper page is hidden behind the app UI. Only HTTPS stream and
   subtitle URLs are accepted. Subtitles come from the source as WebVTT
   ("Português") and are selected in the player (Legendas).
-- Many channels on the tested source are external embed pages (vaiquecol,
-  superflix, streambetter, vidsrc, ...), not HLS/MP4. Those providers use
+- Many channels on the tested source are external embed pages from third-party
+  web players, not HLS/MP4. Those providers use
   obfuscated loaders, Cloudflare Turnstile checks or anti-inspection code, so
   the app does not extract or decrypt their streams. For these channels the app
   lets the source page mount the provider player and shows only that player
@@ -620,8 +614,7 @@ states and remote manifest rules.
   iframe; the source's preroll prompt is bypassed so the chosen channel mounts
   right away; the helper domain's `RteamPreroll` prompt is not shown). Playback
   of those channels is done by the provider's own web player, with the app's
-  top bar, cursor and Back-to-picker around it. Turnstile checks (for example on
-  streambetter) are not solved; if a provider blocks the WebView, the app shows
+  top bar, cursor and Back-to-picker around it. Turnstile checks are not solved; if a provider blocks the WebView, the app shows
   the error card with "Tentar de novo", "Escolher outro canal" and "Voltar".
   `/wp-json/` is not used.
 - `NativePlayerScreen` exists for a future direct-URI interface only and is not
@@ -633,8 +626,8 @@ states and remote manifest rules.
 - "Abertos recentemente" is local and tracks opened titles, not video progress.
 - The remote manifest is not digitally signed. It is protected by HTTPS and
   strict validation only.
-- Live TV (TV em Directo): the channels and the guide come from the public M3UPT
-  project (m3upt.com), a list of official public streams. The app does not host
+- Live TV (TV em Directo): the channels and the guide come from a public IPTV
+  playlist and guide service, a list of official public streams. The app does not host
   or decrypt streams. Channels marked DRM (ClearKey) or plain HTTP are shown dimmed
   and cannot be played; a dead or geo-blocked official stream shows the error
   message and a retry. A custom M3U/EPG URL is not implemented.
@@ -679,7 +672,7 @@ app/src/main/java/com/application/multiflix/
   ui/          Compose for TV screens, components (GridFocus, SearchField), theme
   ui/live/     TV em Directo screens and LiveViewModel
   update/      GitHub Release auto-update (AppUpdater, UpdateInstallReceiver)
-  data/live/   M3UPT M3U/EPG parsers, filters and LiveRepository
+  data/live/   public IPTV M3U/EPG parsers, filters and LiveRepository
   work/        WorkManager refresh
   di/          AppContainer (manual dependency graph)
 .github/workflows/android-release.yml  tag v* -> tests -> signed APK -> GitHub Release

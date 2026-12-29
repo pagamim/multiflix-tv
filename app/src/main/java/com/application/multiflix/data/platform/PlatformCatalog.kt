@@ -13,7 +13,7 @@ import kotlinx.serialization.json.Json
 import java.text.Normalizer
 import java.util.Locale
 
-/** Streaming services of the public platform catalog (pobreflixtv.productions/plataforma/<slug>). */
+/** Streaming services of the bundled public service catalogue. */
 enum class PlatformService(val slug: String, val label: String) {
     NETFLIX("netflix", "Netflix"),
     PRIME_VIDEO("prime-video", "Prime Video"),

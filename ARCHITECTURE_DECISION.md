@@ -57,15 +57,15 @@ DataStore, WorkManager and Media3.
    hidden media URL, authentication bypass or anti-bot bypass is used.
 3. **Playback through the source's public player page (hybrid).** MultiFlix
    publishes no documented media endpoint. Its playback page embeds the source's
-   player (plenoflu.com), which owns the Dublado/Legendado tabs, the channels and
+   player (hosted on the source player origin), which owns the Dublado/Legendado tabs, the channels and
    the subtitle files. A helper WebView loads the public playback page; an
    origin-limited script (AndroidX WebKit `addDocumentStartJavaScript` and
-   `addWebMessageListener`, origin `https://plenoflu.com` only) reads the channel
+   `addWebMessageListener`, origin limited to the source player host only) reads the channel
    list the page renders and asks the page's own `/api` for the chosen channel,
    exactly as the page's click handler does.
    - Direct answers (HLS/MP4) are handed to Media3 ExoPlayer.
-   - Channels the source returns only as an external embed page (vaiquecol,
-     superflix, streambetter, vidsrc on the tested title) cannot be played by
+   - Channels the source returns only as an external embed page (third-party web players
+     on some titles) cannot be played by
      ExoPlayer without extracting the provider's stream, and those providers use
      obfuscated loaders, Cloudflare Turnstile checks or anti-inspection code.
      The app does not extract, decrypt or bypass any of that. Instead, the
@@ -110,8 +110,8 @@ DataStore, WorkManager and Media3.
 6. **Markup can change.** Parsers are covered by 12 real HTML fixtures so layout
    changes can be detected in tests.
 7. **Site identity check is heuristic.** Health checks accept a page when its
-   `<title>` or `og:site_name` contains a profile identity marker (default
-   `pobreflix`). This detects wrong domains, not a perfect legal identity proof.
+   `<title>` or `og:site_name` contains a profile identity marker (a configured
+   site identity marker by default). This detects wrong domains, not a perfect legal identity proof.
 8. **Remote manifest is not digitally signed.** Its integrity relies on HTTPS and
    strict JSON validation. No signature scheme is implemented.
 9. **Automated UI checks need a device.** Unit tests cover parsing, URL rules and
@@ -171,8 +171,8 @@ Recently Opened history valid.
   (`MultiFlixRoot`). It returns 0 while the item is fully inside the viewport and the
   minimal distance otherwise. This is an app-level opt-out; no Compose source is changed.
 - **Service filter = bundled catalog index + active-source resolution.** The active source
-  (`www.pobreflix.here`) exposes no streaming-service data. The public platform pages of
-  `www.pobreflixtv.productions/plataforma/<slug>` list titles per service (Netflix, Prime
+  exposes no streaming-service data. The public service pages of a companion catalogue site
+  list titles per service (Netflix, Prime
   Video, Disney+, HBO Max, Apple TV+; 40 cards per page, newest first). A snapshot of
   all 385 pages is bundled as `app/src/main/assets/platforms.json` (15,265 unique
   titles; compact rows `[path, title, date, poster]`). `data/platform/PlatformCatalog`
@@ -222,11 +222,11 @@ Recently Opened history valid.
   autoStart && stream.kind == EMBED`), a `LaunchedEffect` waits 2.5 s after
   `embed-ready` and sends up to two center taps (70 ms each, 4 s apart) only while the
   video is not playing, the embed is running, no user touch/scrub is down, and
-  `allowsAutoStartTap(url)` is true (blank hosts and hosts containing `streambetter` or
-  `cloudflare` are rejected, so Turnstile is never tapped). If the provider already
+  `allowsAutoStartTap(url)` is true (blank hosts and hosts matching known
+  challenge/CDN patterns are rejected, so Turnstile is never tapped). If the provider already
   plays, the tap is skipped (`auto-start skipped: playing`); manual starts keep
   `autoStartEmbed = false` and wait for OK. User key presses, Back, channel change,
-  ended or failed state clear the flag. The plenoflu frame script waits for
+  ended or failed state clear the flag. The player frame script waits for
   DOMContentLoaded and retries `TVSHOW_TOKEN`/`player_token` and jQuery lookup up to
   40 × 150 ms before reporting a stream error; `startEmbed` also waits for DOM ready.
   This fixes the auto-next race "A fonte não informou o token do player." when the

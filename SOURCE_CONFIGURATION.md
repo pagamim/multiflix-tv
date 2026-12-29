@@ -1,7 +1,7 @@
 # Source configuration
 
-The default and only preset source profile is **MultiFlix**:
-`https://www.pobreflix.here/`.
+The default and only preset source profile is **MultiFlix**: a configurable public
+content source URL, stored only in the active profile.
 
 No domain is hardcoded in content code. Every request resolves a canonical
 relative path (for example `filmes/duna-parte-dois/`) against the base URL of the
@@ -55,7 +55,7 @@ dialog.
   returns to the foreground or the active tab is chosen again (90 s window).
 - `identityMarkers`: at least one non-empty string, each at most 60 characters.
   They are lowercased and matched against the homepage `<title>` and
-  `og:site_name` during health checks (default `["pobreflix"]`).
+  `og:site_name` during health checks (default is the site identity marker of the active profile).
 - Imported JSON: object, at most 256 KB. Invalid JSON or invalid fields reject the
   whole file and leave the current configuration untouched.
 - On import or normalise, `priority` is set to the list position. Profile order
@@ -74,7 +74,7 @@ Example import/export file:
     {
       "id": "principal",
       "name": "Fonte principal",
-      "baseUrl": "https://www.pobreflix.here/",
+      "baseUrl": "https://source.example/",
       "alternateBaseUrls": [
         "https://alt.example.org/"
       ],
@@ -84,7 +84,7 @@ Example import/export file:
       "cacheDurationMinutes": 30,
       "lastSuccessfulCheck": "2026-12-24T20:00:00Z",
       "lastKnownStatus": "OK",
-      "identityMarkers": ["pobreflix"]
+      "identityMarkers": ["source-identity"]
     }
   ]
 }
@@ -170,7 +170,7 @@ app). The flow has these steps:
 
 1. **Picker.** The app loads the public playback page of the active source in a
    helper WebView. A script that runs only in the player frame origin
-   (`https://plenoflu.com`) reads the channel list that the page itself renders
+   (the source player origin) reads the channel list that the page itself renders
    (idioma tabs Dublado/Legendado and the channels of each idioma) and shows it in
    a native Compose picker. On Legendado the picker also shows **Legendas**
    (Português / Desligado). Idioma tabs and legenda chips change when OK is
@@ -199,7 +199,7 @@ Limits and safety rules:
 - Only `https://` stream and subtitle URLs are accepted. HTTP, cleartext and
   mixed content are refused.
 - The app does not extract, decrypt or bypass external player providers
-  (vaiquecol, superflix, streambetter, vidsrc and similar). Those providers use
+  (third-party embedded web players and similar). Those providers use
   obfuscated loaders, Cloudflare Turnstile checks or anti-inspection code. If a
   provider blocks the helper WebView, the app shows a native error card with
   "Tentar de novo", "Escolher outro canal" and "Voltar".
@@ -208,10 +208,10 @@ Limits and safety rules:
   microphone permission, no geolocation permission, an HTTPS-only main frame on
   the profile host, new windows blocked, Safe Browsing and
   `MIXED_CONTENT_NEVER_ALLOW`. The message bridge is limited to the
-  `https://plenoflu.com` origin and exposes no Android API. No TLS bypass, no
+  the source player origin and exposes no Android API. No TLS bypass, no
   CAPTCHA/Turnstile solving and no `/wp-json/` use. HTTPS sub-frames are allowed
   (the provider players are cross-origin iframes).
-- The player frame origin is fixed to `https://plenoflu.com` (the player used by
+- The player frame origin is fixed to the source player host (the player used by
   the source's playback page). If the source switches to another player host, the
   helper gets no answer and the picker shows an error after the timeout.
 
@@ -241,7 +241,7 @@ Controls on a TV remote:
 
 The "Serviço" chips in Buscar, Filmes and Séries do not use the configured source. They use
 `app/src/main/assets/platforms.json`, built from the public platform pages
-`https://www.pobreflixtv.productions/plataforma/{netflix,prime-video,disney-plus,hbo-max,apple-tv}?pagina=N`
+the companion catalogue site's public service pages (one per service and page number)
 (captured 2026-12-25; 385 pages, 15,265 titles; cards after the "Catálogo Completo"
 heading; path, title, date, poster). Because it is bundled, switching source profiles
 does not change the service lists. Opening a title or long-pressing it resolves the

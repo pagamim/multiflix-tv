@@ -4,6 +4,7 @@ import android.content.Context
 import com.application.multiflix.core.auth.AuthRepository
 import com.application.multiflix.core.database.AppDatabase
 import com.application.multiflix.core.datastore.UserPreferences
+import com.application.multiflix.core.support.SupportRepository
 import com.application.multiflix.data.live.LiveRepository
 import com.application.multiflix.data.platform.PlatformCatalogRepository
 import com.application.multiflix.data.platform.PlatformItemResolver
@@ -79,6 +80,9 @@ class AppContainer(context: Context) {
     /** Dev auth, 24h trial and entitlement (Supabase). */
     val authRepository: AuthRepository = AuthRepository(appContext, httpClient, applicationScope)
 
+    /** Settings Request Support and Send Feedback (Supabase). */
+    val supportRepository: SupportRepository = SupportRepository(httpClient = httpClient)
+
     val healthChecker = SourceHealthChecker(httpClient, clock = clock)
     private val remoteConfigFetcher = RemoteConfigFetcher(httpClient)
 
@@ -115,7 +119,7 @@ class AppContainer(context: Context) {
     /** In-app update from the public GitHub releases (pagamim/multiflix-tv). */
     val appUpdater = AppUpdater(appContext, httpClient, applicationScope)
 
-    /** Public IPTV lists (M3UPT) and EPG guide for "TV em Directo". */
+    /** Public IPTV playlist and EPG guide for "TV em Directo". */
     val liveRepository = LiveRepository(appContext, httpClient, applicationScope)
 
     /** Publishes recently opened titles to the Android TV Watch Next row (best effort). */
