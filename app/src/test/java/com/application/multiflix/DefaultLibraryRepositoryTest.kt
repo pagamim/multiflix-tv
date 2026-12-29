@@ -59,14 +59,14 @@ class DefaultLibraryRepositoryTest {
         id = id,
         title = title,
         type = MediaType.MOVIE,
-        url = "https://www.pobreflix.here/$id"
+        url = "https://example.com/$id"
     )
 
-    private fun series(id: String) = MediaItem(
+    private fun series(id: String, title: String = "Série $id") = MediaItem(
         id = id,
-        title = "Série $id",
+        title = title,
         type = MediaType.SERIES,
-        url = "https://www.pobreflix.here/$id"
+        url = "https://example.com/$id"
     )
 
     @Test
@@ -137,6 +137,25 @@ class DefaultLibraryRepositoryTest {
         assertEquals("filmes/f5/", recent.last().item.id)
         assertFalse(recent.any { it.item.id == show.id })
         assertFalse(recent.any { it.item.id == "filmes/f4/" })
+    }
+
+    @Test
+    fun observeRecentShowsSeriesOnceWithoutEpisodeDuplicates() = runTest {
+        var now = 100L
+        val repo = DefaultLibraryRepository(FakeWatchlistDao(), FakeRecentDao(), clock = { now }, ioDispatcher = UnconfinedTestDispatcher(testScheduler))
+        val dexter = series("series/dexter/", "Dexter")
+        val dexterEpisode = series("series/dexter-t1e9/", "Dexter · T1 E9")
+        val movie = movie("filmes/duna/", "Duna")
+        repo.recordOpened(dexter)
+        now = 200L
+        repo.recordOpened(dexterEpisode, season = 1, episode = 9)
+        now = 300L
+        repo.recordOpened(movie)
+
+        val entries = repo.observeRecent().first()
+        assertEquals(listOf("filmes/duna/", "series/dexter/"), entries.map { it.item.id })
+        assertEquals("Dexter", entries.last().item.title)
+        assertEquals(1, entries.count { it.item.type == MediaType.SERIES })
     }
 
     @Test

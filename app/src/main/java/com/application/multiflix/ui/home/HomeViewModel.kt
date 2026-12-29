@@ -132,7 +132,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                         id = cfg.id,
                         title = homeRowDisplayTitle(cfg.id, cfg.title),
                         entries = recentItems.map {
-                            HomeRowEntry(it.item, it.episodeLabel() ?: l("Aberto recentemente", "Recently opened"))
+                            HomeRowEntry(it.item, l("Aberto recentemente", "Recently opened"))
                         }
                     )
                 }

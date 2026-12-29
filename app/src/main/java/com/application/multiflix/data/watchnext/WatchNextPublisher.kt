@@ -212,10 +212,7 @@ class WatchNextPublisher(private val context: Context) {
     private fun previewProgramValues(entry: RecentEntry, channelId: Long, index: Int): ContentValues? {
         val item = entry.item
         if (item.id.isBlank() || item.title.isBlank()) return null
-        val episode = entry.episode
-        val season = entry.season
         val type = when {
-            item.type == MediaType.SERIES && episode != null -> TvContractCompat.PreviewPrograms.TYPE_TV_EPISODE
             item.type == MediaType.SERIES -> TvContractCompat.PreviewPrograms.TYPE_TV_SERIES
             else -> TvContractCompat.PreviewPrograms.TYPE_MOVIE
         }
@@ -230,8 +227,6 @@ class WatchNextPublisher(private val context: Context) {
             .setWeight((MAX_ENTRIES - index).coerceAtLeast(1))
         if (item.type == MediaType.SERIES) {
             runCatching { builder.setSeriesId(item.id) }
-            if (season != null) runCatching { builder.setSeasonNumber(season) }
-            if (episode != null) runCatching { builder.setEpisodeNumber(episode) }
         }
         item.posterUrl?.takeIf { it.startsWith("https://", ignoreCase = true) }?.let { url ->
             runCatching {
@@ -283,10 +278,7 @@ class WatchNextPublisher(private val context: Context) {
     private fun contentValues(entry: RecentEntry): ContentValues? {
         val item = entry.item
         if (item.id.isBlank() || item.title.isBlank()) return null
-        val episode = entry.episode
-        val season = entry.season
         val type = when {
-            item.type == MediaType.SERIES && episode != null -> TvContractCompat.WatchNextPrograms.TYPE_TV_EPISODE
             item.type == MediaType.SERIES -> TvContractCompat.WatchNextPrograms.TYPE_TV_SERIES
             else -> TvContractCompat.WatchNextPrograms.TYPE_MOVIE
         }
@@ -301,8 +293,6 @@ class WatchNextPublisher(private val context: Context) {
             .setIntentUri(watchNextIntent(item))
         if (item.type == MediaType.SERIES) {
             runCatching { builder.setSeriesId(item.id) }
-            if (season != null) runCatching { builder.setSeasonNumber(season) }
-            if (episode != null) runCatching { builder.setEpisodeNumber(episode) }
         }
         item.posterUrl?.takeIf { it.startsWith("https://", ignoreCase = true) }?.let { url ->
             runCatching {
@@ -328,9 +318,6 @@ class WatchNextPublisher(private val context: Context) {
         val item = entry.item
         val synopsis = item.synopsis?.trim().orEmpty()
         if (synopsis.isNotEmpty()) return synopsis.take(260)
-        val season = entry.season
-        val episode = entry.episode
-        if (season != null && episode != null) return "T$season E$episode"
         return if (item.type == MediaType.SERIES) l("Série", "Series") else l("Filme", "Movie")
     }
 
