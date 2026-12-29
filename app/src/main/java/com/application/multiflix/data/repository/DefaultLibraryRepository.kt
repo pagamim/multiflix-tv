@@ -6,6 +6,7 @@ import com.application.multiflix.core.database.WatchlistDao
 import com.application.multiflix.core.database.WatchlistEntity
 import com.application.multiflix.data.source.JsonCodec
 import com.application.multiflix.domain.model.MediaItem
+import com.application.multiflix.domain.model.MediaType
 import com.application.multiflix.domain.model.RecentEntry
 import com.application.multiflix.domain.repository.LibraryRepository
 import kotlinx.coroutines.CoroutineDispatcher
@@ -41,12 +42,42 @@ class DefaultLibraryRepository(
 
     override fun observeRecent(): Flow<List<RecentEntry>> =
         recentDao.observeRecent().map { rows ->
-            rows.mapNotNull { row ->
-                runCatching { json.decodeFromString<MediaItem>(row.payloadJson) }.getOrNull()?.let { item ->
-                    RecentEntry(item = item, lastOpenedAt = row.lastOpenedAt, season = row.season, episode = row.episode)
+            val parsed = rows.mapNotNull { row ->
+                val item = runCatching { json.decodeFromString<MediaItem>(row.payloadJson) }.getOrNull() ?: return@mapNotNull null
+                val cleanItem = if (item.type == MediaType.SERIES) item.copy(title = displaySeriesTitle(item.title)) else item
+                RecentEntry(item = cleanItem, lastOpenedAt = row.lastOpenedAt, season = row.season, episode = row.episode)
+            }
+            // The recent list shows each series once (overall), never a series plus one of its episodes.
+            val grouped = LinkedHashMap<String, RecentEntry>()
+            for (entry in parsed) {
+                val key = recentGroupKey(entry.item)
+                val existing = grouped[key]
+                if (existing == null) {
+                    grouped[key] = entry
+                } else if (hasSeriesEpisodeSuffix(existing.item.title) && !hasSeriesEpisodeSuffix(entry.item.title)) {
+                    grouped[key] = entry.copy(lastOpenedAt = maxOf(existing.lastOpenedAt, entry.lastOpenedAt))
                 }
             }
+            grouped.values.toList()
         }.flowOn(ioDispatcher)
+
+    private fun recentGroupKey(item: MediaItem): String =
+        if (item.type == MediaType.SERIES) "series:${item.title.trim().lowercase()}" else "movie:${item.id}"
+
+    private val seriesSuffixes = listOf(
+        Regex("""\s*[-–—|]?\s*(temporada|season)\s*\d+.*$""", RegexOption.IGNORE_CASE),
+        Regex("""\s*[-–—|]?\s*t\d+\s*e\d+.*$""", RegexOption.IGNORE_CASE),
+        Regex("""\s*[-–—|]?\s*(epis[oó]dio|episode)\s*\d+.*$""", RegexOption.IGNORE_CASE)
+    )
+
+    private fun hasSeriesEpisodeSuffix(title: String): Boolean =
+        title.contains(" · ") || seriesSuffixes.any { it.containsMatchIn(title) }
+
+    private fun displaySeriesTitle(title: String): String {
+        var base = title.substringBefore(" · ").substringBefore(" - T").trim()
+        for (pattern in seriesSuffixes) base = pattern.replace(base, "").trim()
+        return base.ifEmpty { title.trim() }
+    }
 
     // Writes ignore caller cancellation: a save started before a tab/language change or an app
     // update must finish even when the screen ViewModel is cleared.

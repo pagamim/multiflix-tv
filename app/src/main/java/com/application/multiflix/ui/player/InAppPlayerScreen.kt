@@ -180,6 +180,7 @@ private const val KEYBOARD_CURSOR_HOLD_MS = 600L
 private const val SEEK_HOLD_INITIAL_DELAY_MS = 450L
 private const val SEEK_HOLD_INTERVAL_MS = 200L
 private const val EMBED_OSD_HIDE_MS = 3_000L
+private const val EXTRAS_HIDE_MS = 5_000L
 // Autoplay: countdown shown at the end of a video before the next episode / suggestion starts.
 private const val AUTOPLAY_SECONDS = 5
 // Autoplay on embed channels: wait for the provider player, then tap its center when the
@@ -284,6 +285,7 @@ fun InAppPlayerScreen(
     var seekHoldTick by remember { mutableStateOf(0) }
     var embedExtrasOpen by remember { mutableStateOf(false) }
     var embedExtrasIndex by remember { mutableStateOf(0) }
+    var embedExtrasTick by remember { mutableStateOf(0) }
     var embedTrackPicker by remember { mutableStateOf<EmbedExtraAction?>(null) }
     var embedTrackPickerIndex by remember { mutableStateOf(0) }
     var nativeHoldDir by remember { mutableStateOf(0) }
@@ -408,6 +410,23 @@ fun InAppPlayerScreen(
             delay(EMBED_OSD_HIDE_MS)
             embedOsdVisible = false
             embedSeekBadge = null
+        }
+    }
+
+    // CC/audio options (and the track list inside them) close after 5 s without key input
+    // and return to the plain player view.
+    LaunchedEffect(embedExtrasOpen, embedTrackPicker, embedExtrasTick, embedRunning) {
+        if (embedRunning && (embedExtrasOpen || embedTrackPicker != null)) {
+            delay(EXTRAS_HIDE_MS)
+            if (embedRunning && (embedExtrasOpen || embedTrackPicker != null)) {
+                embedExtrasOpen = false
+                embedExtrasIndex = 0
+                embedTrackPicker = null
+                embedTrackPickerIndex = 0
+                embedOsdVisible = false
+                embedSeekBadge = null
+                embedBarVisible = false
+            }
         }
     }
 
@@ -607,6 +626,7 @@ fun InAppPlayerScreen(
         embedExtrasOpen = false
         embedTrackPickerIndex = options.indexOfFirst { it.active }.coerceAtLeast(0)
         embedTrackPicker = action
+        embedExtrasTick++
         embedOsdVisible = false
         embedSeekBadge = null
         embedBarVisible = true
@@ -619,6 +639,7 @@ fun InAppPlayerScreen(
         embedTrackPickerIndex = 0
         if (backToOptions) {
             embedExtrasOpen = true
+            embedExtrasTick++
             embedOsdVisible = true
             embedOsdTick++
             embedBarVisible = true
@@ -1425,12 +1446,14 @@ fun InAppPlayerScreen(
                         Key.DirectionUp -> {
                             if (!repeat && options.isNotEmpty()) {
                                 embedTrackPickerIndex = (embedTrackPickerIndex - 1 + options.size) % options.size
+                                embedExtrasTick++
                             }
                             true
                         }
                         Key.DirectionDown -> {
                             if (!repeat && options.isNotEmpty()) {
                                 embedTrackPickerIndex = (embedTrackPickerIndex + 1) % options.size
+                                embedExtrasTick++
                             }
                             true
                         }
@@ -1490,6 +1513,7 @@ fun InAppPlayerScreen(
                             Key.DirectionLeft -> {
                                 if (!repeat && actions.isNotEmpty()) {
                                     embedExtrasIndex = (embedExtrasIndex - 1 + actions.size) % actions.size
+                                    embedExtrasTick++
                                     embedOsdTick++
                                 }
                                 true
@@ -1497,6 +1521,7 @@ fun InAppPlayerScreen(
                             Key.DirectionRight -> {
                                 if (!repeat && actions.isNotEmpty()) {
                                     embedExtrasIndex = (embedExtrasIndex + 1) % actions.size
+                                    embedExtrasTick++
                                     embedOsdTick++
                                 }
                                 true
@@ -1555,6 +1580,7 @@ fun InAppPlayerScreen(
                                 seekHoldDir = 0
                                 embedExtrasOpen = true
                                 embedExtrasIndex = 0
+                                embedExtrasTick++
                                 embedOsdVisible = true
                                 embedOsdTick++
                                 embedBarVisible = true
