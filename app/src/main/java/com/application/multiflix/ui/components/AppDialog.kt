@@ -242,13 +242,27 @@ fun AppTextField(
                                 }
                             }
                             .onPreviewKeyEvent { event ->
-                                if (event.type == KeyEventType.KeyDown &&
-                                    (event.key == Key.Back || event.key == Key.Escape)
-                                ) {
-                                    stopEditing()
-                                    true
-                                } else {
-                                    false
+                                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                when (event.key) {
+                                    Key.Back, Key.Escape -> {
+                                        stopEditing()
+                                        true
+                                    }
+                                    Key.DirectionDown -> {
+                                        stopEditing()
+                                        focusManager.moveFocus(FocusDirection.Down)
+                                        true
+                                    }
+                                    Key.DirectionUp -> {
+                                        stopEditing()
+                                        focusManager.moveFocus(FocusDirection.Up)
+                                        true
+                                    }
+                                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                                        keyboard?.show()
+                                        true
+                                    }
+                                    else -> false
                                 }
                             }
                     )
