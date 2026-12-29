@@ -131,6 +131,7 @@ fun AppButton(
     onFocusedChange: ((Boolean) -> Unit)? = null
 ) {
     var focused by remember { mutableStateOf(false) }
+    val focusReveal = LocalFocusReveal.current
     val scale by animateFloatAsState(if (focused) 1.04f else 1f, tween(140), label = "buttonScale")
     val normalBg = when (style) {
         ButtonStyle.PRIMARY -> MultiFlixColors.Accent
@@ -176,8 +177,10 @@ fun AppButton(
             }
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged {
-                focused = it.isFocused && enabled
-                onFocusedChange?.invoke(it.isFocused && enabled)
+                val nowFocused = it.isFocused && enabled
+                focused = nowFocused
+                focusReveal?.onChildFocused(nowFocused)
+                onFocusedChange?.invoke(nowFocused)
             }
             .clip(shape)
             .background(if (enabled) container else MultiFlixColors.Surface.copy(alpha = 0.45f))
@@ -224,6 +227,7 @@ fun AppIconButton(
     onFocusedChange: ((Boolean) -> Unit)? = null
 ) {
     var focused by remember { mutableStateOf(false) }
+    val focusReveal = LocalFocusReveal.current
     val scale by animateFloatAsState(if (focused) 1.08f else 1f, tween(140), label = "iconButtonScale")
     val container = when {
         focused -> if (style == ButtonStyle.PRIMARY) MultiFlixColors.TextPrimary else MultiFlixColors.Accent
@@ -244,8 +248,10 @@ fun AppIconButton(
             }
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged {
-                focused = it.isFocused && enabled
-                onFocusedChange?.invoke(it.isFocused && enabled)
+                val nowFocused = it.isFocused && enabled
+                focused = nowFocused
+                focusReveal?.onChildFocused(nowFocused)
+                onFocusedChange?.invoke(nowFocused)
             }
             .clip(CircleShape)
             .background(if (enabled) container else MultiFlixColors.Surface.copy(alpha = 0.4f))
@@ -279,6 +285,7 @@ fun AppChip(
     onFocusedChange: ((Boolean) -> Unit)? = null
 ) {
     var focused by remember { mutableStateOf(false) }
+    val focusReveal = LocalFocusReveal.current
     val scale by animateFloatAsState(if (focused) 1.05f else 1f, tween(130), label = "chipScale")
     val shape = RoundedCornerShape(999.dp)
     val background = when {
@@ -304,8 +311,10 @@ fun AppChip(
             }
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged {
-                focused = it.isFocused && enabled
-                onFocusedChange?.invoke(it.isFocused && enabled)
+                val nowFocused = it.isFocused && enabled
+                focused = nowFocused
+                focusReveal?.onChildFocused(nowFocused)
+                onFocusedChange?.invoke(nowFocused)
             }
             .clip(shape)
             .background(if (enabled) background else MultiFlixColors.Surface.copy(alpha = 0.4f))
