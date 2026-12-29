@@ -1249,15 +1249,15 @@ private fun UpdateCard(
         AppText(text = l("Atualizações", "Updates"), size = 15.sp, weight = FontWeight.Bold, maxLines = 1)
         AppText(
             text = l(
-                "Versão atual: $currentVersionName ($currentVersionCode). O app verifica as versões publicadas no GitHub e baixa o APK assinado.",
-                "Current version: $currentVersionName ($currentVersionCode). The app checks the versions published on GitHub and downloads the signed APK."
+                "Versão atual: $currentVersionName ($currentVersionCode). Verifique se existe uma versão mais recente.",
+                "Current version: $currentVersionName ($currentVersionCode). Check if a newer version is available."
             ),
             size = 12.sp,
             color = MultiFlixColors.TextSecondary,
             lineHeight = 17.sp
         )
         val statusText = when (state) {
-            UpdateState.Idle -> l("Toque em Verificar para procurar uma versão nova.", "Press Check to look for a new version.")
+            UpdateState.Idle -> l("Toque em Verificar atualizações para procurar uma versão nova.", "Press Check for updates to look for a new version.")
             UpdateState.Checking -> l("Verificando atualizações…", "Checking for updates…")
             UpdateState.UpToDate -> l("Você está na versão mais recente.", "You are on the latest version.")
             is UpdateState.Available -> l("Nova versão disponível: ${state.release.versionName} (${state.release.versionCode}).", "New version available: ${state.release.versionName} (${state.release.versionCode}).")
@@ -1283,7 +1283,7 @@ private fun UpdateCard(
         ) {
             val busy = state is UpdateState.Checking || state is UpdateState.Downloading || state is UpdateState.Installing
             AppButton(
-                text = l("Verificar", "Check"),
+                text = l("Verificar atualizações", "Check for updates"),
                 onClick = onCheck,
                 icon = Icons.Filled.Refresh,
                 style = ButtonStyle.SECONDARY,

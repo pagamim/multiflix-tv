@@ -19,6 +19,7 @@ import com.application.multiflix.domain.model.SourceConfig
 import com.application.multiflix.domain.repository.ContentRepository
 import com.application.multiflix.domain.repository.LibraryRepository
 import com.application.multiflix.domain.repository.SourceRepository
+import com.application.multiflix.playback.IntroDbRepository
 import com.application.multiflix.playback.PlaybackResolver
 import com.application.multiflix.playback.UpNextResolver
 import com.application.multiflix.update.AppUpdater
@@ -85,6 +86,10 @@ class AppContainer(context: Context) {
 
     /** Settings Request Support and Send Feedback (Supabase). */
     val supportRepository: SupportRepository = SupportRepository(httpClient = httpClient)
+
+    /** Automatic Skip Intro metadata lookup (public IntroDB API). */
+    val introDbRepository: IntroDbRepository = IntroDbRepository(httpClient)
+
     val healthChecker = SourceHealthChecker(httpClient, clock = clock)
     private val remoteConfigFetcher = RemoteConfigFetcher(httpClient)
 
