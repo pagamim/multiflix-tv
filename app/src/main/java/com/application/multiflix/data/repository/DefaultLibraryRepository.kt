@@ -44,21 +44,22 @@ class DefaultLibraryRepository(
         recentDao.observeRecent().map { rows ->
             val parsed = rows.mapNotNull { row ->
                 val item = runCatching { json.decodeFromString<MediaItem>(row.payloadJson) }.getOrNull() ?: return@mapNotNull null
+                val rawSuffix = item.type == MediaType.SERIES && hasSeriesEpisodeSuffix(item.title)
                 val cleanItem = if (item.type == MediaType.SERIES) item.copy(title = displaySeriesTitle(item.title)) else item
-                RecentEntry(item = cleanItem, lastOpenedAt = row.lastOpenedAt, season = row.season, episode = row.episode)
+                RecentEntry(item = cleanItem, lastOpenedAt = row.lastOpenedAt, season = row.season, episode = row.episode) to rawSuffix
             }
             // The recent list shows each series once (overall), never a series plus one of its episodes.
-            val grouped = LinkedHashMap<String, RecentEntry>()
-            for (entry in parsed) {
+            val grouped = LinkedHashMap<String, Pair<RecentEntry, Boolean>>()
+            for ((entry, rawSuffix) in parsed) {
                 val key = recentGroupKey(entry.item)
                 val existing = grouped[key]
                 if (existing == null) {
-                    grouped[key] = entry
-                } else if (hasSeriesEpisodeSuffix(existing.item.title) && !hasSeriesEpisodeSuffix(entry.item.title)) {
-                    grouped[key] = entry.copy(lastOpenedAt = maxOf(existing.lastOpenedAt, entry.lastOpenedAt))
+                    grouped[key] = entry to rawSuffix
+                } else if (existing.second && !rawSuffix) {
+                    grouped[key] = entry.copy(lastOpenedAt = maxOf(existing.first.lastOpenedAt, entry.lastOpenedAt)) to false
                 }
             }
-            grouped.values.toList()
+            grouped.values.map { it.first }
         }.flowOn(ioDispatcher)
 
     private fun recentGroupKey(item: MediaItem): String =
