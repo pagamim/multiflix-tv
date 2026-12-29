@@ -61,6 +61,14 @@ class ChangelogTest {
             assertTrue(item.pt.isNotBlank())
             assertTrue(item.en.isNotBlank())
         }
+        val latest = AppChangelog.noteFor(10210)
+        assertNotNull(latest)
+        assertEquals("1.2.10", latest!!.versionName)
+        assertTrue(latest.items.isNotEmpty())
+        latest.items.forEach { item ->
+            assertTrue(item.pt.isNotBlank())
+            assertTrue(item.en.isNotBlank())
+        }
     }
 
     @Test

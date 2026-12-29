@@ -20,6 +20,28 @@ data class ReleaseNote(
 object AppChangelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 10210,
+            versionName = "1.2.10",
+            items = listOf(
+                ChangelogItem(
+                    "Novo Suporte nas Configurações: peça ajuda com um e-mail de contacto ou envie feedback sem e-mail; a mensagem chega à equipa MultiFlix.",
+                    "New Support section in Settings: request help with a contact email or send feedback without email; the message reaches the MultiFlix team."
+                ),
+                ChangelogItem(
+                    "Pular abertura automático: o app procura os dados da abertura no IntroDB e guarda o intervalo no aparelho. Quando a abertura está ativa, Pular abertura aparece nas opções e no botão do player.",
+                    "Automatic Skip intro: the app looks up intro data on IntroDB and saves the range on the device. While the intro is active, Skip intro appears in the options and player button."
+                ),
+                ChangelogItem(
+                    "Barra de tempo única no player: Cima abre a barra; Esquerda/Direita movem a pré-visualização sem pausar a reprodução; OK confirma e Voltar cancela.",
+                    "Single player timeline: Up opens the timeline; Left/Right move the preview without pausing playback; OK confirms and Back cancels."
+                ),
+                ChangelogItem(
+                    "Segurar Esquerda/Direita acelera a procura com o controlo remoto físico; menus e cartões ficam visíveis ao navegar e as etiquetas de áudio e legendas seguem o idioma do app.",
+                    "Holding Left/Right accelerates seeking with the physical remote; menus and cards stay visible while navigating and audio/subtitle labels follow the app language."
+                )
+            )
+        ),
+        ReleaseNote(
             versionCode = 10209,
             versionName = "1.2.9",
             items = listOf(

@@ -3,6 +3,42 @@
 All notable changes to MultiFlix TV are listed here. The app shows the same notes in a
 small "Novidades" / "What's new" popup once after each update.
 
+## v1.2.10 — 2026-12-29
+
+### Added
+- Settings Support section with **Pedir suporte** / **Request support** (large text
+  field of up to 4000 characters plus a contact e-mail field) and **Enviar feedback** /
+  **Send feedback** (same large text field, no e-mail field), both with **Enviar** /
+  **Cancelar** buttons. Messages are stored in Supabase `support_requests` and delivered
+  by e-mail to the MultiFlix team (`mail.informacoes@gmail.com`).
+- Automatic Skip Intro using public IntroDB metadata: the player reads the public
+  IMDb/TMDB id from the source page, fetches the intro segment with conservative
+  confidence/duration checks, caches it locally in Room (`intro_segments`) and shows
+  **Pular abertura** / **Skip intro** in the player options and top-right pill (embed)
+  and native controls while the intro is active. Manual marking controls remain removed.
+- Settings update wording now says **Verificar atualizações** / **Check for updates** and
+  the update description no longer mentions GitHub.
+
+### Changed
+- Fused non-pausing seek bar: one timeline for the embed and native players. Up opens
+  the bar, Left/Right move the preview in 5-second steps (holding accelerates), OK
+  confirms and Back cancels; playback is not paused while previewing and content info,
+  current time and duration stay visible.
+- Hold Left/Right in standard keyboard mode uses timer-driven hold stages (initial
+  delay then accelerating step sizes), fixing physical-remote hold seek that moved only
+  one second at a time.
+- Focus reveal: focused hero and cards scroll fully into view (`FocusReveal` /
+  `BringIntoViewRequester`), keeping the Home hero slideshow and Settings cards visible
+  after vertical navigation.
+- Provider track/audio/subtitle labels are localized in Portuguese/English (`Português`
+  / `Portuguese`, etc.); regex matching is precompiled and cached per language.
+- Player CC/audio options auto-hide after 5 seconds; recently watched series dedupe
+  prefers the clean series row.
+- Embed D-pad handling: D-pad keys are forwarded to Compose before the provider WebView
+  and focus restore/guards keep player controls and options reachable.
+- TV text fields: OK opens the keyboard, D-pad moves between fields and editing stays
+  active after the keyboard closes.
+
 ## v1.2.9 — 2026-12-28
 
 ### Added
