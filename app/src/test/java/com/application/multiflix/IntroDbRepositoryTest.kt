@@ -31,6 +31,10 @@ class IntroDbRepositoryTest {
     fun parsesPublicIdsFromJsonLdAndLinks() {
         val jsonLd = """<script type="application/ld+json">{"@type":"TVSeries","sameAs":"https://www.imdb.com/title/tt0944947/"}</script>"""
         assertEquals("tt0944947", IntroDbParser.parseIds(jsonLd)?.imdbId)
+        val escaped = """<script type="application/ld+json" class="yoast-schema-graph">{"sameAs":"https:\/\/www.imdb.com\/title\/tt37379455\/"}</script>"""
+        assertEquals("tt37379455", IntroDbParser.parseIds(escaped)?.imdbId)
+        val escapedTmdb = """<script type="application/ld+json">{"url":"https:\/\/www.themoviedb.org\/tv\/1399-game-of-thrones"}</script>"""
+        assertEquals("1399", IntroDbParser.parseIds(escapedTmdb)?.tmdbId)
         assertEquals("1399", IntroDbParser.parseIds("""<a href="https://www.themoviedb.org/tv/1399-game-of-thrones">TMDB</a>""")?.tmdbId)
         assertNull(IntroDbParser.parseIds("<html><body>no ids</body></html>"))
     }

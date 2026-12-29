@@ -26,8 +26,8 @@ data class IntroDbSegment(
 )
 
 object IntroDbParser {
-    private val imdbRegex = Regex("""imdb\.com/title/(tt\d{7,12})""", RegexOption.IGNORE_CASE)
-    private val tmdbRegex = Regex("""themoviedb\.org/(?:movie|tv)/(\d+)""", RegexOption.IGNORE_CASE)
+    private val imdbRegex = Regex("""imdb\.com\\?/title\\?/(tt\d{7,12})""", RegexOption.IGNORE_CASE)
+    private val tmdbRegex = Regex("""themoviedb\.org\\?/(?:movie|tv)\\?/(\d+)""", RegexOption.IGNORE_CASE)
 
     /** Reads public IMDb/TMDB ids from JSON-LD or public links on the watch page. */
     fun parseIds(html: String): IntroDbIds? {
