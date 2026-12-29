@@ -339,18 +339,10 @@ fun InAppPlayerScreen(
         (nativeActive && overlay == PlayerOverlay.NONE && !controlsVisible && mediaError == null && !ended)
 
     DisposableEffect(embedActive) {
-        Log.d("PFTPlayer", "dpad hook active=$embedActive view=${view.javaClass.simpleName}")
         container.playerDpadKeyHandler = if (embedActive) {
-            { nativeEvent ->
-                val handled = view.dispatchKeyEvent(nativeEvent)
-                Log.d("PFTPlayer", "dpad compose action=${nativeEvent.action} handled=$handled viewFocused=${view.isFocused}")
-                handled
-            }
+            { nativeEvent -> view.dispatchKeyEvent(nativeEvent) }
         } else null
-        onDispose {
-            Log.d("PFTPlayer", "dpad hook cleared")
-            container.playerDpadKeyHandler = null
-        }
+        onDispose { container.playerDpadKeyHandler = null }
     }
 
     // Skip Intro Phase 1 (dev): local segment (manual start/end) per movie/episode content key.
