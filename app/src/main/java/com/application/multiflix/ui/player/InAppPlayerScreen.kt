@@ -514,6 +514,17 @@ fun InAppPlayerScreen(
         }
     }
 
+    // Provider pages can focus their own DOM player after load or on touches. Keep the helper
+    // WebView out of focus while an embed stream is active and keep Compose root focused.
+    LaunchedEffect(embedActive, embedWatchdogShowing) {
+        if (!embedActive) return@LaunchedEffect
+        while (true) {
+            session.clearPageFocus()
+            if (!embedWatchdogShowing) runCatching { rootFocus.requestFocus() }
+            delay(500)
+        }
+    }
+
     LaunchedEffect(nativeActive, controlsVisible, overlay, mediaError, ended) {
         val shown = nativeActive && overlay == PlayerOverlay.NONE && mediaError == null && !ended && controlsVisible
         if (shown) {
