@@ -3,6 +3,8 @@ package com.application.multiflix.ui.settings
 import com.application.multiflix.i18n.l
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.application.multiflix.core.auth.ApiResult
+import com.application.multiflix.core.support.SupportKind
 import com.application.multiflix.core.userMessage
 import com.application.multiflix.di.AppContainer
 import com.application.multiflix.domain.model.DEFAULT_HOME_ROWS
@@ -97,6 +99,31 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                 throw e
             } catch (e: Exception) {
                 setMessage(e.userMessage())
+            }
+        }
+    }
+
+    fun submitSupport(
+        kind: SupportKind,
+        message: String,
+        contactEmail: String?,
+        onResult: (success: Boolean, error: String?) -> Unit
+    ) {
+        viewModelScope.launch {
+            val res = container.supportRepository.submit(kind, message, contactEmail)
+            if (res is ApiResult.Ok) {
+                setMessage(
+                    if (kind == SupportKind.SUPPORT) {
+                        l("Pedido de suporte enviado. Obrigado!", "Support request sent. Thank you!")
+                    } else {
+                        l("Feedback enviado. Obrigado!", "Feedback sent. Thank you!")
+                    }
+                )
+                onResult(true, null)
+            } else {
+                val error = (res as? ApiResult.Err)?.message
+                    ?: l("Não foi possível enviar. Tente novamente.", "Could not send. Please try again.")
+                onResult(false, error)
             }
         }
     }

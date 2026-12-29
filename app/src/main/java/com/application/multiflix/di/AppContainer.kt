@@ -3,6 +3,7 @@ package com.application.multiflix.di
 import android.content.Context
 import com.application.multiflix.core.database.AppDatabase
 import com.application.multiflix.core.datastore.UserPreferences
+import com.application.multiflix.core.support.SupportRepository
 import com.application.multiflix.data.live.LiveRepository
 import com.application.multiflix.data.platform.PlatformCatalogRepository
 import com.application.multiflix.data.platform.PlatformItemResolver
@@ -75,6 +76,8 @@ class AppContainer(context: Context) {
         .cache(httpCache)
         .build()
 
+    /** Settings Request Support and Send Feedback (Supabase). */
+    val supportRepository: SupportRepository = SupportRepository(httpClient = httpClient)
     val healthChecker = SourceHealthChecker(httpClient, clock = clock)
     private val remoteConfigFetcher = RemoteConfigFetcher(httpClient)
 

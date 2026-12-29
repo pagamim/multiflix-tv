@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.CircularProgressIndicator
 import com.application.multiflix.BuildConfig
+import com.application.multiflix.core.support.SupportKind
 import com.application.multiflix.domain.model.HomeRowConfig
 import com.application.multiflix.domain.model.SourceConfig
 import com.application.multiflix.i18n.AppLanguage
@@ -84,6 +85,8 @@ private sealed interface SettingsDialog {
     data object AddAlternate : SettingsDialog
     data object RemoteUrl : SettingsDialog
     data object Import : SettingsDialog
+    data object Support : SettingsDialog
+    data object Feedback : SettingsDialog
 }
 
 private const val ADVANCED_PASSWORD = "flixadmin"
@@ -151,8 +154,8 @@ fun SettingsScreen() {
                         AppText(text = l("Configurações", "Settings"), size = 24.sp, weight = FontWeight.Bold, maxLines = 1)
                         AppText(
                             text = l(
-                                "Idioma, atualizações, configurações avançadas e sobre",
-                                "Language, updates, advanced settings and about"
+                                "Idioma, atualizações, suporte, configurações avançadas e sobre",
+                                "Language, updates, support, advanced settings and about"
                             ),
                             size = 12.sp,
                             color = MultiFlixColors.TextSecondary,
@@ -174,6 +177,12 @@ fun SettingsScreen() {
                         currentVersionCode = BuildConfig.VERSION_CODE,
                         onCheck = container.appUpdater::checkForUpdate,
                         onInstall = container.appUpdater::downloadAndInstall
+                    )
+                }
+                item(key = "support") {
+                    SupportCard(
+                        onSupport = { dialog = SettingsDialog.Support },
+                        onFeedback = { dialog = SettingsDialog.Feedback }
                     )
                 }
                 item(key = "advanced") {
@@ -258,6 +267,20 @@ fun SettingsScreen() {
             onDismiss = { dialog = null },
             multiline = true
         )
+        SettingsDialog.Support -> SupportFormDialog(
+            kind = SupportKind.SUPPORT,
+            onSend = { message, email, onResult ->
+                vm.submitSupport(SupportKind.SUPPORT, message, email, onResult)
+            },
+            onDismiss = { dialog = null }
+        )
+        SettingsDialog.Feedback -> SupportFormDialog(
+            kind = SupportKind.FEEDBACK,
+            onSend = { message, _, onResult ->
+                vm.submitSupport(SupportKind.FEEDBACK, message, null, onResult)
+            },
+            onDismiss = { dialog = null }
+        )
         null -> Unit
     }
 
@@ -315,6 +338,50 @@ private fun LanguageCard(
                     onFocusedChange = { focusWrap.onFocusedChange(index, it) }
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun SupportCard(
+    onSupport: () -> Unit,
+    onFeedback: () -> Unit
+) {
+    val focusWrap = rememberHorizontalFocusWrap()
+    SectionCard {
+        AppText(
+            text = l("Suporte", "Support"),
+            size = 15.sp,
+            weight = FontWeight.Bold,
+            maxLines = 1
+        )
+        AppText(
+            text = l(
+                "Peça ajuda ou envie a sua opinião para a equipa MultiFlix.",
+                "Ask for help or send your feedback to the MultiFlix team."
+            ),
+            size = 12.sp,
+            color = MultiFlixColors.TextSecondary,
+            lineHeight = 17.sp
+        )
+        Row(
+            modifier = Modifier.then(focusWrap.wrapModifier(2)),
+            horizontalArrangement = Arrangement.spacedBy(9.dp)
+        ) {
+            AppButton(
+                text = l("Pedir suporte", "Request support"),
+                onClick = onSupport,
+                style = ButtonStyle.PRIMARY,
+                focusRequester = focusWrap.requester(0),
+                onFocusedChange = { focusWrap.onFocusedChange(0, it) }
+            )
+            AppButton(
+                text = l("Enviar feedback", "Send feedback"),
+                onClick = onFeedback,
+                style = ButtonStyle.SECONDARY,
+                focusRequester = focusWrap.requester(1),
+                onFocusedChange = { focusWrap.onFocusedChange(1, it) }
+            )
         }
     }
 }
@@ -1393,6 +1460,116 @@ private fun AddProfileDialog(
         }
         FocusOnEnter(nameFocus, delayMs = 240)
     }
+}
+
+private const val SUPPORT_MAX_CHARS = 4000
+
+@Composable
+private fun SupportFormDialog(
+    kind: SupportKind,
+    onSend: (message: String, email: String?, onResult: (Boolean, String?) -> Unit) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val isSupport = kind == SupportKind.SUPPORT
+    var message by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var sending by remember { mutableStateOf(false) }
+    val messageFocus = remember { FocusRequester() }
+    val emailFocus = remember { FocusRequester() }
+    val focusWrap = rememberHorizontalFocusWrap()
+    AppDialog(
+        title = if (isSupport) l("Pedir suporte", "Request support") else l("Enviar feedback", "Send feedback"),
+        onDismiss = onDismiss,
+        maxWidth = 760.dp,
+        dismissible = !sending
+    ) {
+        AppText(
+            text = if (isSupport) {
+                l("Descreva o problema ou pedido de suporte.", "Describe the problem or support request.")
+            } else {
+                l("Escreva a sua opinião ou sugestão.", "Write your feedback or suggestion.")
+            },
+            size = 12.sp,
+            color = MultiFlixColors.TextSecondary,
+            lineHeight = 17.sp
+        )
+        AppTextArea(
+            value = message,
+            onValueChange = { if (it.length <= SUPPORT_MAX_CHARS) { message = it; error = null } },
+            placeholder = l("Escreva aqui…", "Write here…"),
+            focusRequester = messageFocus
+        )
+        AppText(
+            text = l("${message.length}/$SUPPORT_MAX_CHARS caracteres", "${message.length}/$SUPPORT_MAX_CHARS characters"),
+            size = 11.sp,
+            color = MultiFlixColors.TextMuted
+        )
+        if (isSupport) {
+            AppText(
+                text = l("E-mail de contacto", "Contact email"),
+                size = 12.sp,
+                weight = FontWeight.SemiBold,
+                color = MultiFlixColors.TextSecondary
+            )
+            AppTextField(
+                value = email,
+                onValueChange = { if (it.length <= 254) { email = it; error = null } },
+                placeholder = l("O seu e-mail para resposta", "Your email for a reply"),
+                focusRequester = emailFocus
+            )
+        }
+        if (error != null) {
+            AppText(text = error!!, size = 12.sp, color = MultiFlixColors.Error, lineHeight = 17.sp)
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(focusWrap.wrapModifier(2)),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.End)
+        ) {
+            AppButton(
+                text = l("Cancelar", "Cancel"),
+                onClick = onDismiss,
+                style = ButtonStyle.SECONDARY,
+                enabled = !sending,
+                focusRequester = focusWrap.requester(0),
+                onFocusedChange = { focusWrap.onFocusedChange(0, it) }
+            )
+            AppButton(
+                text = if (sending) l("A enviar…", "Sending…") else l("Enviar", "Send"),
+                onClick = {
+                    val cleanMessage = message.trim()
+                    val cleanEmail = email.trim()
+                    when {
+                        cleanMessage.isEmpty() -> error = l("Escreva a sua mensagem.", "Write your message.")
+                        isSupport && !isValidContactEmail(cleanEmail) ->
+                            error = l("Introduza um e-mail de contacto válido.", "Enter a valid contact email.")
+                        else -> {
+                            sending = true
+                            error = null
+                            onSend(cleanMessage, cleanEmail.takeIf { isSupport && it.isNotEmpty() }) { ok, err ->
+                                sending = false
+                                if (ok) onDismiss() else error = err
+                            }
+                        }
+                    }
+                },
+                style = ButtonStyle.PRIMARY,
+                enabled = !sending,
+                focusRequester = focusWrap.requester(1),
+                onFocusedChange = { focusWrap.onFocusedChange(1, it) }
+            )
+        }
+        FocusOnEnter(messageFocus, delayMs = 240)
+    }
+}
+
+private fun isValidContactEmail(value: String): Boolean {
+    val at = value.indexOf('@')
+    return at > 0 && at == value.lastIndexOf('@') && at < value.length - 1 &&
+        value.substring(at + 1).contains('.') && !value.contains(' ')
 }
 
 @Composable
