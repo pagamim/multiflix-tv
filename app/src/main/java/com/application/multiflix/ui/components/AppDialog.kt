@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -101,6 +102,7 @@ fun AppDialog(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AppTextField(
     value: String,
@@ -124,7 +126,7 @@ fun AppTextField(
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val active = focused || editing
-    val shownText = visualTransformation.filter(AnnotatedString(value)).text
+    val shownText = visualTransformation.filter(AnnotatedString(value)).text.toString()
 
     fun stopEditing() {
         editing = false
@@ -260,6 +262,7 @@ fun AppTextField(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AppTextArea(
     value: String,
