@@ -3,14 +3,19 @@ package com.application.multiflix.ui.components
 import com.application.multiflix.i18n.l
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,10 +25,14 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -104,73 +113,151 @@ fun AppTextField(
     visualTransformation: VisualTransformation = VisualTransformation.None
 ) {
     var focused by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    var fieldFocused by remember { mutableStateOf(false) }
+    var keyboardWasShown by remember { mutableStateOf(false) }
+    val imeVisible = WindowInsets.isImeVisible
     val shape = RoundedCornerShape(12.dp)
+    val localFocus = remember { FocusRequester() }
+    val nodeFocus = focusRequester ?: localFocus
+    val fieldFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
-    BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
-        singleLine = true,
-        textStyle = TextStyle(
-            color = MultiFlixColors.TextPrimary,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium
-        ),
-        cursorBrush = SolidColor(MultiFlixColors.Accent),
-        visualTransformation = visualTransformation,
-        keyboardOptions = KeyboardOptions(imeAction = imeAction),
-        keyboardActions = KeyboardActions(
-            onDone = {
-                keyboard?.hide()
-                focusManager.clearFocus()
-                onImeAction?.invoke()
-            },
-            onGo = {
-                keyboard?.hide()
-                focusManager.clearFocus()
-                onImeAction?.invoke()
-            },
-            onSearch = {
-                keyboard?.hide()
-                focusManager.clearFocus()
-                onImeAction?.invoke()
+    val active = focused || editing
+    val shownText = visualTransformation.filter(AnnotatedString(value)).text
+
+    fun stopEditing() {
+        editing = false
+        fieldFocused = false
+        keyboard?.hide()
+        runCatching { nodeFocus.requestFocus() }
+    }
+
+    LaunchedEffect(editing) {
+        if (editing) {
+            fieldFocused = false
+            // The text field enters composition on this change. Request focus after
+            // it is attached, so the on-screen keyboard opens only on OK/Enter/click.
+            for (attempt in 1..6) {
+                delay(40)
+                if (runCatching { fieldFocus.requestFocus() }.isSuccess) break
             }
-        ),
+            keyboard?.show()
+        }
+    }
+
+    LaunchedEffect(editing, imeVisible, fieldFocused) {
+        if (!editing) {
+            keyboardWasShown = false
+            return@LaunchedEffect
+        }
+        if (imeVisible) {
+            keyboardWasShown = true
+        } else if (keyboardWasShown && fieldFocused) {
+            stopEditing()
+        }
+    }
+
+    Box(
         modifier = modifier
             .height(46.dp)
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .onFocusChanged { focused = it.isFocused }
+            .focusRequester(nodeFocus)
+            .onFocusChanged {
+                if (!editing) {
+                    focused = it.isFocused
+                } else if (it.isFocused) {
+                    focused = true
+                }
+            }
+            .clip(shape)
+            .background(MultiFlixColors.Surface)
+            .border(
+                if (active) 2.dp else 1.dp,
+                if (active) MultiFlixColors.Accent else MultiFlixColors.Outline,
+                shape
+            )
+            .focusable()
             .onPreviewKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                when (event.key) {
-                    Key.DirectionDown -> focusManager.moveFocus(FocusDirection.Down)
-                    Key.DirectionUp -> focusManager.moveFocus(FocusDirection.Up)
+                if (editing) return@onPreviewKeyEvent false
+                val ok = event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter
+                when {
+                    event.type == KeyEventType.KeyDown && ok -> {
+                        editing = true
+                        true
+                    }
+                    event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown ->
+                        focusManager.moveFocus(FocusDirection.Down)
+                    event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp ->
+                        focusManager.moveFocus(FocusDirection.Up)
+                    event.type == KeyEventType.KeyUp && ok -> true
                     else -> false
                 }
-            },
-        decorationBox = { innerTextField ->
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(shape)
-                    .background(MultiFlixColors.Surface)
-                    .border(
-                        if (focused) 2.dp else 1.dp,
-                        if (focused) MultiFlixColors.Accent else MultiFlixColors.Outline,
-                        shape
+            }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.Button
+            ) { if (!editing) editing = true }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (editing) {
+                    BasicTextField(
+                        value = value,
+                        onValueChange = onValueChange,
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            color = MultiFlixColors.TextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium
+                        ),
+                        cursorBrush = SolidColor(MultiFlixColors.Accent),
+                        visualTransformation = visualTransformation,
+                        keyboardOptions = KeyboardOptions(imeAction = imeAction),
+                        keyboardActions = KeyboardActions(
+                            onDone = { stopEditing(); onImeAction?.invoke() },
+                            onGo = { stopEditing(); onImeAction?.invoke() },
+                            onSearch = { stopEditing(); onImeAction?.invoke() }
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(fieldFocus)
+                            .onFocusChanged {
+                                if (it.isFocused) {
+                                    fieldFocused = true
+                                } else {
+                                    if (fieldFocused && editing) {
+                                        editing = false
+                                        fieldFocused = false
+                                        keyboard?.hide()
+                                    }
+                                    fieldFocused = false
+                                }
+                            }
+                            .onPreviewKeyEvent { event ->
+                                if (event.type == KeyEventType.KeyDown &&
+                                    (event.key == Key.Back || event.key == Key.Escape)
+                                ) {
+                                    stopEditing()
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
                     )
-                    .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                    if (value.isEmpty() && placeholder.isNotEmpty()) {
-                        AppText(text = placeholder, color = MultiFlixColors.TextMuted, size = 13.sp, maxLines = 1)
-                    }
-                    innerTextField()
+                } else if (value.isEmpty() && placeholder.isNotEmpty()) {
+                    AppText(text = placeholder, color = MultiFlixColors.TextMuted, size = 13.sp, maxLines = 1)
+                } else {
+                    AppText(text = shownText, color = MultiFlixColors.TextPrimary, size = 14.sp, weight = FontWeight.Medium, maxLines = 1)
                 }
             }
         }
-    )
+    }
 }
 
 @Composable
@@ -182,53 +269,150 @@ fun AppTextArea(
     focusRequester: FocusRequester? = null
 ) {
     var focused by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    var fieldFocused by remember { mutableStateOf(false) }
+    var keyboardWasShown by remember { mutableStateOf(false) }
+    val imeVisible = WindowInsets.isImeVisible
     val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val shape = RoundedCornerShape(12.dp)
-    BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
-        singleLine = false,
-        maxLines = 10,
-        textStyle = TextStyle(
-            color = MultiFlixColors.TextPrimary,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Normal,
-            lineHeight = 18.sp
-        ),
-        cursorBrush = SolidColor(MultiFlixColors.Accent),
+    val localFocus = remember { FocusRequester() }
+    val nodeFocus = focusRequester ?: localFocus
+    val fieldFocus = remember { FocusRequester() }
+    val active = focused || editing
+
+    fun stopEditing() {
+        editing = false
+        fieldFocused = false
+        keyboard?.hide()
+        runCatching { nodeFocus.requestFocus() }
+    }
+
+    LaunchedEffect(editing) {
+        if (editing) {
+            fieldFocused = false
+            for (attempt in 1..6) {
+                delay(40)
+                if (runCatching { fieldFocus.requestFocus() }.isSuccess) break
+            }
+            keyboard?.show()
+        }
+    }
+
+    LaunchedEffect(editing, imeVisible, fieldFocused) {
+        if (!editing) {
+            keyboardWasShown = false
+            return@LaunchedEffect
+        }
+        if (imeVisible) {
+            keyboardWasShown = true
+        } else if (keyboardWasShown && fieldFocused) {
+            stopEditing()
+        }
+    }
+
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .height(150.dp)
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .onFocusChanged { focused = it.isFocused }
+            .focusRequester(nodeFocus)
+            .onFocusChanged {
+                if (!editing) {
+                    focused = it.isFocused
+                } else if (it.isFocused) {
+                    focused = true
+                }
+            }
+            .clip(shape)
+            .background(MultiFlixColors.Surface)
+            .border(
+                if (active) 2.dp else 1.dp,
+                if (active) MultiFlixColors.Accent else MultiFlixColors.Outline,
+                shape
+            )
+            .focusable()
             .onPreviewKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                when (event.key) {
-                    Key.DirectionDown -> focusManager.moveFocus(FocusDirection.Down)
-                    Key.DirectionUp -> focusManager.moveFocus(FocusDirection.Up)
+                if (editing) return@onPreviewKeyEvent false
+                val ok = event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter
+                when {
+                    event.type == KeyEventType.KeyDown && ok -> {
+                        editing = true
+                        true
+                    }
+                    event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown ->
+                        focusManager.moveFocus(FocusDirection.Down)
+                    event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp ->
+                        focusManager.moveFocus(FocusDirection.Up)
+                    event.type == KeyEventType.KeyUp && ok -> true
                     else -> false
                 }
-            },
-        decorationBox = { innerTextField ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(shape)
-                    .background(MultiFlixColors.Surface)
-                    .border(
-                        if (focused) 2.dp else 1.dp,
-                        if (focused) MultiFlixColors.Accent else MultiFlixColors.Outline,
-                        shape
-                    )
-                    .padding(12.dp)
-            ) {
-                if (value.isEmpty() && placeholder.isNotEmpty()) {
-                    AppText(text = placeholder, color = MultiFlixColors.TextMuted, size = 13.sp, maxLines = 2)
-                }
-                innerTextField()
+            }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.Button
+            ) { if (!editing) editing = true }
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(12.dp),
+            contentAlignment = Alignment.TopStart
+        ) {
+            if (editing) {
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    singleLine = false,
+                    maxLines = 10,
+                    textStyle = TextStyle(
+                        color = MultiFlixColors.TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Normal,
+                        lineHeight = 18.sp
+                    ),
+                    cursorBrush = SolidColor(MultiFlixColors.Accent),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(fieldFocus)
+                        .onFocusChanged {
+                            if (it.isFocused) {
+                                fieldFocused = true
+                            } else {
+                                if (fieldFocused && editing) {
+                                    editing = false
+                                    fieldFocused = false
+                                    keyboard?.hide()
+                                }
+                                fieldFocused = false
+                            }
+                        }
+                        .onPreviewKeyEvent { event ->
+                            if (event.type == KeyEventType.KeyDown &&
+                                (event.key == Key.Back || event.key == Key.Escape)
+                            ) {
+                                stopEditing()
+                                true
+                            } else {
+                                false
+                            }
+                        },
+                    decorationBox = { innerTextField ->
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopStart) {
+                            if (value.isEmpty() && placeholder.isNotEmpty()) {
+                                AppText(text = placeholder, color = MultiFlixColors.TextMuted, size = 13.sp, maxLines = 2)
+                            }
+                            innerTextField()
+                        }
+                    }
+                )
+            } else if (value.isEmpty() && placeholder.isNotEmpty()) {
+                AppText(text = placeholder, color = MultiFlixColors.TextMuted, size = 13.sp, maxLines = 2)
+            } else {
+                AppText(text = value, color = MultiFlixColors.TextPrimary, size = 13.sp, lineHeight = 18.sp, maxLines = 8)
             }
         }
-    )
+    }
 }
 
 @Composable
