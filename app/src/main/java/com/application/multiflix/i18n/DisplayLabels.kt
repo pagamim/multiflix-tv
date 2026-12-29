@@ -189,6 +189,19 @@ private val PT_TO_EN = mapOf(
 private val EN_KEYS = EN_TO_PT.entries.sortedByDescending { it.key.length }
 private val PT_KEYS = PT_TO_EN.entries.sortedByDescending { it.key.length }
 
+private fun compilePatterns(entries: List<Map.Entry<String, String>>): List<Pair<Regex, String>> =
+    entries.map { (key, value) ->
+        Regex("(?i)(?<![\\p{L}])" + Regex.escape(key) + "(?![\\p{L}])") to value
+    }
+
+// Compiled once: this runs in composition code, and rebuilding the regex list on every
+// call blocked the main thread when the player OSD opened (ANR on TV).
+private val EN_PATTERNS = compilePatterns(EN_KEYS)
+private val PT_PATTERNS = compilePatterns(PT_KEYS)
+private val EN_CACHE = java.util.concurrent.ConcurrentHashMap<String, String>()
+private val PT_CACHE = java.util.concurrent.ConcurrentHashMap<String, String>()
+private const val MAX_CACHE_ENTRIES = 256
+
 /**
  * Translates known provider track/language labels to the active app language, for display
  * only. Unknown labels (for example file names like `Movie.srt`) are returned unchanged.
@@ -197,11 +210,13 @@ fun localizeTrackLabel(label: String): String {
     val trimmed = label.trim()
     if (trimmed.isEmpty()) return label
     val isEnglish = AppStrings.current() == AppLanguage.EN
-    val entries = if (isEnglish) PT_KEYS else EN_KEYS
+    val cache = if (isEnglish) PT_CACHE else EN_CACHE
+    cache[trimmed]?.let { return it }
+    val patterns = if (isEnglish) PT_PATTERNS else EN_PATTERNS
     var out = trimmed
-    for ((key, value) in entries) {
-        val pattern = Regex("(?i)(?<![\\p{L}])" + Regex.escape(key) + "(?![\\p{L}])")
+    for ((pattern, value) in patterns) {
         out = pattern.replace(out, value)
     }
+    if (cache.size < MAX_CACHE_ENTRIES) cache[trimmed] = out
     return out
 }
