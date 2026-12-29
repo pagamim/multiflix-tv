@@ -73,6 +73,7 @@ jobs:
         run: |
           set -euo pipefail
           SRC="$(ls app/build/outputs/apk/release/*.apk | head -n 1)"
+          mkdir -p build
           cp "$SRC" build/multiflix-tv.apk
           sha256sum build/multiflix-tv.apk
 
