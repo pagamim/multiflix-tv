@@ -43,7 +43,7 @@ class DisplayLabelsTest {
         assertEquals("Português", localizeTrackLabel("Portuguese"))
         AppStrings.updateLanguage(AppLanguage.EN)
         assertEquals("English", localizeTrackLabel("Inglês"))
-        assertEquals("Português", localizeTrackLabel("Portuguese"))
+        assertEquals("Portuguese", localizeTrackLabel("Portuguese"))
         assertEquals("Portuguese", localizeTrackLabel("Português"))
     }
 }
