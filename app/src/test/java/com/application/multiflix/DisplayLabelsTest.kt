@@ -36,4 +36,14 @@ class DisplayLabelsTest {
         assertEquals("Channel 2", localizeTrackLabel("Canal 2"))
         assertEquals("Portuguese", localizeTrackLabel("Portuguese"))
     }
+
+    @Test
+    fun sameLabelUsesLanguageSeparateCache() {
+        AppStrings.updateLanguage(AppLanguage.PT)
+        assertEquals("Português", localizeTrackLabel("Portuguese"))
+        AppStrings.updateLanguage(AppLanguage.EN)
+        assertEquals("English", localizeTrackLabel("Inglês"))
+        assertEquals("Portuguese", localizeTrackLabel("Portuguese"))
+        assertEquals("Portuguese", localizeTrackLabel("Português"))
+    }
 }

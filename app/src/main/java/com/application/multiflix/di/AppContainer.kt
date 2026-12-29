@@ -59,6 +59,13 @@ class AppContainer(context: Context) {
         _refreshSignals.value += 1
     }
 
+    /**
+     * Set by the in-app player while an embed stream is on screen. The Activity sends D-pad
+     * key events here first so they reach the Compose player and never the provider WebView.
+     */
+    @Volatile
+    var playerDpadKeyHandler: ((android.view.KeyEvent) -> Boolean)? = null
+
     val database: AppDatabase = AppDatabase.get(appContext)
     val preferences = UserPreferences(appContext)
 

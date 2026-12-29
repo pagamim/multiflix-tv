@@ -334,6 +334,13 @@ fun InAppPlayerScreen(
     val focusOnRoot = embedRunning ||
         (nativeActive && overlay == PlayerOverlay.NONE && !controlsVisible && mediaError == null && !ended)
 
+    DisposableEffect(embedActive) {
+        container.playerDpadKeyHandler = if (embedActive) {
+            { nativeEvent -> view.dispatchKeyEvent(nativeEvent) }
+        } else null
+        onDispose { container.playerDpadKeyHandler = null }
+    }
+
     val exoPlayer = remember(context) {
         ExoPlayer.Builder(context, buildMediaSourceFactory()).build().apply {
             setAudioAttributes(
