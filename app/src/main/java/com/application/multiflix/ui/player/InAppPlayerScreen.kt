@@ -112,6 +112,7 @@ import com.application.multiflix.playback.EmbedExtraAction
 import com.application.multiflix.playback.EmbedState
 import com.application.multiflix.playback.EmbedTracks
 import com.application.multiflix.i18n.l
+import com.application.multiflix.i18n.localizeTrackLabel
 import com.application.multiflix.playback.EMBED_WATCHDOG_MS
 import com.application.multiflix.playback.allowsAutoStartTap
 import com.application.multiflix.playback.embedExtraActions
@@ -1787,7 +1788,7 @@ fun InAppPlayerScreen(
                                     modifier = Modifier.size(20.dp)
                                 )
                                 AppText(
-                                    text = l("Abrindo ${current.channel.label}…", "Opening ${current.channel.label}…"),
+                                    text = l("Abrindo ${localizeTrackLabel(current.channel.label)}…", "Opening ${localizeTrackLabel(current.channel.label)}…"),
                                     size = 12.sp,
                                     weight = FontWeight.SemiBold,
                                     color = Color.White
@@ -1822,7 +1823,7 @@ fun InAppPlayerScreen(
                                     maxLines = 1
                                 )
                                 AppText(
-                                    text = "${current.language.label}  ·  ${current.channel.label}  ·  ${l("player da fonte", "source player")}  ·  ${if (embedKeyboardMode) l("teclas", "keys") else l("cursor", "cursor")}",
+                                    text = "${localizeTrackLabel(current.language.label)}  ·  ${localizeTrackLabel(current.channel.label)}  ·  ${l("player da fonte", "source player")}  ·  ${if (embedKeyboardMode) l("teclas", "keys") else l("cursor", "cursor")}",
                                     size = 12.sp,
                                     weight = FontWeight.Medium,
                                     color = Color(0xFFC7CEDB),
@@ -1886,8 +1887,8 @@ fun InAppPlayerScreen(
                             }
                             if (embedExtrasOpen) {
                                 val baseActions = embedExtraActions(embedTracks)
-                                val activeText = embedTracks.text.firstOrNull { it.active }?.label
-                                val activeAudio = embedTracks.audio.firstOrNull { it.active }?.label
+                                val activeText = embedTracks.text.firstOrNull { it.active }?.label?.let { localizeTrackLabel(it) }
+                                val activeAudio = embedTracks.audio.firstOrNull { it.active }?.label?.let { localizeTrackLabel(it) }
                                 val extraLabels = buildList {
                                     baseActions.forEach { action ->
                                         add(
@@ -2236,7 +2237,7 @@ fun InAppPlayerScreen(
                             maxLines = 1
                         )
                         AppText(
-                            text = "${current.language.label}  ·  ${current.channel.label}",
+                            text = "${localizeTrackLabel(current.language.label)}  ·  ${localizeTrackLabel(current.channel.label)}",
                             size = 12.sp,
                             weight = FontWeight.Medium,
                             color = Color(0xFFC7CEDB),
@@ -2432,8 +2433,8 @@ fun InAppPlayerScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     SubtitlesSheet(
-                        languageLabel = current.language.label,
-                        channelLabel = current.channel.label,
+                        languageLabel = localizeTrackLabel(current.language.label),
+                        channelLabel = localizeTrackLabel(current.channel.label),
                         available = subtitlesAvailable,
                         enabled = subtitlesEnabled,
                         onSelect = { enabled ->
@@ -3042,7 +3043,7 @@ private fun StreamPickerPanel(
             if (languages.size > 1) {
                 languages.forEachIndexed { index, lang ->
                     PickerTab(
-                        text = lang.label,
+                        text = localizeTrackLabel(lang.label),
                         selected = lang.id == language?.id,
                         onSelected = { onLanguageSelected(lang) },
                         focusRequester = tabWrap.requester(index),
@@ -3051,7 +3052,7 @@ private fun StreamPickerPanel(
                 }
             } else if (language != null) {
                 PickerTab(
-                    text = language.label,
+                    text = localizeTrackLabel(language.label),
                     selected = true,
                     onSelected = {},
                     focusRequester = tabWrap.requester(0),
@@ -3070,7 +3071,7 @@ private fun StreamPickerPanel(
             ) {
                 channels.forEachIndexed { index, channel ->
                     ChannelCard(
-                        label = channel.label,
+                        label = localizeTrackLabel(channel.label),
                         busy = busyLabel != null && busyLabel == channel.label,
                         waiting = busyLabel != null,
                         focusRequester = channelWrap.requester(index, requesterFor(channel.id)),
@@ -3605,7 +3606,7 @@ private fun EmbedTrackPicker(
                                 modifier = Modifier.size(20.dp)
                             )
                             AppText(
-                                text = option.label,
+                                text = localizeTrackLabel(option.label),
                                 size = 14.sp,
                                 weight = FontWeight.SemiBold,
                                 modifier = Modifier.weight(1f),
@@ -3658,7 +3659,7 @@ private fun SubtitlesSheet(
     ) {
         AppText(text = l("Legendas", "Subtitles"), size = 20.sp, weight = FontWeight.Black)
         AppText(
-            text = "$languageLabel  ·  $channelLabel",
+            text = "${localizeTrackLabel(languageLabel)}  ·  ${localizeTrackLabel(channelLabel)}",
             size = 12.sp,
             weight = FontWeight.Medium,
             color = MultiFlixColors.TextSecondary

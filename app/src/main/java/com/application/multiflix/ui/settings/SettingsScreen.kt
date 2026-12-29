@@ -231,7 +231,7 @@ fun SettingsScreen() {
             title = l("URL principal", "Primary URL"),
             label = l("Endereço HTTPS da fonte principal", "HTTPS address of the primary source"),
             initialValue = current.current,
-            placeholder = "https://www.pobreflix.here/",
+            placeholder = "https://...",
             confirmLabel = l("Salvar URL", "Save URL"),
             onConfirm = vm::setPrimaryUrl,
             onDismiss = { dialog = null }
