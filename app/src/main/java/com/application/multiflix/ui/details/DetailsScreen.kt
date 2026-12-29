@@ -65,6 +65,7 @@ import com.application.multiflix.ui.components.AppChip
 import com.application.multiflix.ui.components.AppText
 import com.application.multiflix.ui.components.ButtonStyle
 import com.application.multiflix.ui.components.FocusOnEnter
+import com.application.multiflix.ui.components.FocusRevealBox
 import com.application.multiflix.ui.components.HorizontalFocusWrapState
 import com.application.multiflix.ui.components.LoadingState
 import com.application.multiflix.ui.components.rememberHorizontalFocusWrap
@@ -221,7 +222,7 @@ private fun DetailsHero(
         if (item.posterUrl.isNullOrBlank()) null
         else ImageRequest.Builder(context).data(item.posterUrl).crossfade(true).build()
     }
-    Box(
+    FocusRevealBox(
         modifier = Modifier
             .fillMaxWidth()
             .height(300.dp)

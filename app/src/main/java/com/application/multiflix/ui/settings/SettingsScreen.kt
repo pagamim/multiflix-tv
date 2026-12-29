@@ -70,6 +70,7 @@ import com.application.multiflix.ui.components.AppTextArea
 import com.application.multiflix.ui.components.AppTextField
 import com.application.multiflix.ui.components.ButtonStyle
 import com.application.multiflix.ui.components.FocusOnEnter
+import com.application.multiflix.ui.components.FocusRevealColumn
 import com.application.multiflix.ui.components.HealthBadge
 import com.application.multiflix.ui.components.rememberHorizontalFocusWrap
 import com.application.multiflix.ui.components.SmallBadge
@@ -773,7 +774,7 @@ private fun SectionCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(14.dp)
-    Column(
+    FocusRevealColumn(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)

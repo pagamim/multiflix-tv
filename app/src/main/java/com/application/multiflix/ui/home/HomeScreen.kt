@@ -82,6 +82,7 @@ import com.application.multiflix.ui.components.AppButton
 import com.application.multiflix.ui.components.AppIconButton
 import com.application.multiflix.ui.components.AppText
 import com.application.multiflix.ui.components.ButtonStyle
+import com.application.multiflix.ui.components.FocusRevealBox
 import com.application.multiflix.ui.components.HorizontalFocusWrapState
 import com.application.multiflix.ui.components.LoadingState
 import com.application.multiflix.ui.components.rememberHorizontalFocusWrap
@@ -199,7 +200,7 @@ private fun HeroSection(
             onHeroIndexChange((safeIndex + 1) % count)
         }
     }
-    Box(
+    FocusRevealBox(
         modifier = Modifier
             .fillMaxWidth()
             .height(292.dp)
