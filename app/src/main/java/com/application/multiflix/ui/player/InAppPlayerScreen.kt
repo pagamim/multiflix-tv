@@ -118,7 +118,6 @@ import com.application.multiflix.playback.embedExtraActions
 import com.application.multiflix.playback.embedHasPlaybackEvidence
 import com.application.multiflix.playback.embedWatchdogDue
 import com.application.multiflix.playback.ResolvedStream
-import com.application.multiflix.playback.SEEK_FINE_STEP_SECONDS
 import com.application.multiflix.playback.SEEK_STEP_SECONDS
 import com.application.multiflix.playback.SeekClickState
 import com.application.multiflix.playback.SourceStreamSession
@@ -139,6 +138,7 @@ import com.application.multiflix.playback.seekQuickNavTargetMs
 import com.application.multiflix.playback.seekSpeedLevel
 import com.application.multiflix.playback.seekTargetAfterStep
 import com.application.multiflix.playback.seekTickStepSeconds
+import com.application.multiflix.playback.keyboardHoldStepSeconds
 import com.application.multiflix.playback.SEEK_AUTO_CONFIRM_MS
 import com.application.multiflix.playback.SEEK_HOLD_START_DELAY_MS
 import com.application.multiflix.playback.SEEK_TICK_MS
@@ -178,7 +178,6 @@ private const val KEYBOARD_CURSOR_HOLD_MS = 600L
 // Keyboard seek hold: after the first click, holding LEFT/RIGHT seeks in 1-second steps.
 private const val SEEK_HOLD_INITIAL_DELAY_MS = 450L
 private const val SEEK_HOLD_INTERVAL_MS = 200L
-private const val NATIVE_FINE_SEEK_INTERVAL_MS = 150L
 private const val EMBED_OSD_HIDE_MS = 3_000L
 // Autoplay: countdown shown at the end of a video before the next episode / suggestion starts.
 private const val AUTOPLAY_SECONDS = 5
@@ -286,7 +285,9 @@ fun InAppPlayerScreen(
     var embedExtrasIndex by remember { mutableStateOf(0) }
     var embedTrackPicker by remember { mutableStateOf<EmbedExtraAction?>(null) }
     var embedTrackPickerIndex by remember { mutableStateOf(0) }
-    var nativeSeekLastAt by remember { mutableStateOf(0L) }
+    var nativeHoldDir by remember { mutableStateOf(0) }
+    var nativeHoldTick by remember { mutableStateOf(0) }
+    var nativeHoldStartMs by remember { mutableStateOf(0L) }
     // Selectable seek timeline (premium seek overlay). When active it previews a selected
     // position; OK confirms, Back cancels, an idle preview auto-confirms after 6 s.
     var seekActive by remember { mutableStateOf(false) }
@@ -898,20 +899,36 @@ fun InAppPlayerScreen(
     }
 
     // Keyboard seek hold: after SEEK_HOLD_INITIAL_DELAY_MS with LEFT/RIGHT still down, the
-    // seek continues in 1-second steps (SEEK_FINE_STEP_SECONDS) and keeps the OSD preview on
-    // screen until the key is released at the final position.
+    // seek starts in precise 1-second steps and accelerates as the key stays held, keeping
+    // the OSD preview on screen until the key is released at the final position.
     LaunchedEffect(seekHoldDir, seekHoldTick, embedRunning, embedKeyboardMode) {
         val dir = seekHoldDir
         if (seekHoldTick == 0 || dir == 0 || !embedRunning || !embedKeyboardMode) return@LaunchedEffect
+        val start = SystemClock.uptimeMillis()
         delay(SEEK_HOLD_INITIAL_DELAY_MS)
         while (true) {
-            session.seekEmbed(dir * SEEK_FINE_STEP_SECONDS)
-            seekHoldTotal += SEEK_FINE_STEP_SECONDS
+            val step = keyboardHoldStepSeconds(SystemClock.uptimeMillis() - start)
+            session.seekEmbed(dir * step)
+            seekHoldTotal += step
             embedSeekBadge = if (dir < 0) "−${seekHoldTotal} s" else "+${seekHoldTotal} s"
             embedOsdVisible = true
             embedOsdTick++
             embedBarVisible = true
             embedBarTick++
+            delay(SEEK_HOLD_INTERVAL_MS)
+        }
+    }
+
+    // Native key hold: same timer-driven precision-then-acceleration steps as the embed
+    // keyboard hold, independent of the remote's key-repeat stream.
+    LaunchedEffect(nativeHoldDir, nativeHoldTick, nativeActive) {
+        val dir = nativeHoldDir
+        if (nativeHoldTick == 0 || dir == 0 || !nativeActive) return@LaunchedEffect
+        val start = nativeHoldStartMs
+        delay(SEEK_HOLD_INITIAL_DELAY_MS)
+        while (true) {
+            val step = keyboardHoldStepSeconds(SystemClock.uptimeMillis() - start)
+            seekBy(dir * step * 1000L)
             delay(SEEK_HOLD_INTERVAL_MS)
         }
     }
@@ -1567,6 +1584,9 @@ fun InAppPlayerScreen(
                     return@onPreviewKeyEvent true
                 }
                 if (event.type != KeyEventType.KeyDown) {
+                    if (event.key == Key.DirectionLeft || event.key == Key.DirectionRight) {
+                        nativeHoldDir = 0
+                    }
                     return@onPreviewKeyEvent when (event.key) {
                         Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown,
                         Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> true
@@ -1628,15 +1648,11 @@ fun InAppPlayerScreen(
                         }
                         Key.DirectionLeft, Key.DirectionRight -> {
                             val dir = if (event.key == Key.DirectionLeft) -1 else 1
-                            if (repeat) {
-                                val now = SystemClock.uptimeMillis()
-                                if (now - nativeSeekLastAt >= NATIVE_FINE_SEEK_INTERVAL_MS) {
-                                    nativeSeekLastAt = now
-                                    seekBy(dir * SEEK_FINE_STEP_SECONDS * 1000L)
-                                }
-                            } else {
-                                nativeSeekLastAt = 0L
+                            if (!repeat) {
                                 seekBy(dir * SEEK_STEP_MS)
+                                nativeHoldDir = dir
+                                nativeHoldStartMs = SystemClock.uptimeMillis()
+                                nativeHoldTick++
                             }
                             true
                         }
@@ -1991,12 +2007,12 @@ fun InAppPlayerScreen(
                             "Left/Right: option  ·  OK: open list  ·  Down: close"
                         )
                         embedKeyboardMode && embedBarVisible && hasExtraActions -> l(
-                            "Esq/Dir: ±10 s (segure 1 s) · Cima: barra de tempo · Baixo: opções · Segure OK: cursor · Voltar: canais",
-                            "Left/Right: ±10 s (hold 1 s) · Up: timeline · Down: options · Hold OK: cursor · Back: channels"
+                            "Esq/Dir: ±10 s (segure para acelerar) · Cima: barra de tempo · Baixo: opções · Segure OK: cursor · Voltar: canais",
+                            "Left/Right: ±10 s (hold to accelerate) · Up: timeline · Down: options · Hold OK: cursor · Back: channels"
                         )
                         embedKeyboardMode && embedBarVisible -> l(
-                            "Esq/Dir: ±10 s (segure 1 s) · Cima: barra de tempo · Segure OK: cursor · Voltar: canais",
-                            "Left/Right: ±10 s (hold 1 s) · Up: timeline · Hold OK: cursor · Back: channels"
+                            "Esq/Dir: ±10 s (segure para acelerar) · Cima: barra de tempo · Segure OK: cursor · Voltar: canais",
+                            "Left/Right: ±10 s (hold to accelerate) · Up: timeline · Hold OK: cursor · Back: channels"
                         )
                         embedBarVisible -> l(
                             "Direcional: cursor  ·  OK: tocar  ·  Segure OK: arrastar  ·  Voltar: teclas (2x: canais)",
