@@ -16,7 +16,7 @@ import java.io.File
 import java.util.zip.GZIPInputStream
 
 /**
- * Public IPTV data from M3UPT (https://m3upt.com), a public playlist of official streams.
+ * Public IPTV playlist and EPG data for live TV, using public official streams.
  * The M3U list and the XMLTV guide are cached in the app files directory.
  */
 class LiveRepository(

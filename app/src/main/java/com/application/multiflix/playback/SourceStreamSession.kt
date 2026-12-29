@@ -703,7 +703,7 @@ class SourceStreamSession(
         private const val FRAME_RESEND_DELAY_MS = 450L
 
         /**
-         * Runs in the player frame (origin https://plenoflu.com) before its own scripts.
+         * Runs in the player frame (source player origin) before its own scripts.
          * It reads the channel list that the page itself renders, asks the page's own API for the
          * selected channel (the same request the page's click handler makes), and for embed
          * channels it uses the page's own channel click handler and shows the provider player
@@ -983,7 +983,7 @@ class SourceStreamSession(
               window.__pftMediaHooked = true;
 
               // Provider pages sometimes draw their own back pill on top of the video
-              // (superflix "Voltar" link). Hide only that chrome; playback is untouched.
+              // (embedded provider "Voltar" link). Hide only that chrome; playback is untouched.
               function hideProviderBack() {
                 try {
                   if (document.getElementById('pft-hide-provider')) return;
@@ -1145,7 +1145,7 @@ class SourceStreamSession(
                 return null;
               }
 
-              // vidsrc/stellar player: exposes its subtitle panel state on window.__JW.SUB.
+              // Embedded player with a subtitle panel: exposes its state on window.__JW.SUB.
               function stellarSub() {
                 try {
                   if (window.__JW && window.__JW.SUB) return { jw: window.__JW, sub: window.__JW.SUB };
@@ -1227,7 +1227,7 @@ class SourceStreamSession(
               }
 
               // Real tracks exposed by the running provider player: standard HTML5 lists,
-              // JW Player API (captions/audio) or the vidsrc/stellar subtitle panel.
+              // JW Player API (captions/audio) or the embedded player subtitle panel.
               function collectTracks(v) {
                 var text = [];
                 var audio = [];
@@ -1285,7 +1285,7 @@ class SourceStreamSession(
                 post({ pft: 'media', state: 'tracks', text: t.text, audio: t.audio });
               }
 
-              // Clicks a row of the provider's own subtitle panel (vidsrc/stellar).
+              // Clicks a row of the provider's own subtitle panel.
               function clickProviderRow(key) {
                 var els = document.querySelectorAll('.jw-menu [data-key]');
                 for (var i = 0; i < els.length; i++) {

@@ -54,8 +54,8 @@ small "Novidades" / "What's new" popup once after each update.
   source request is redirected to a new HTTPS host that confirms the source identity, the
   app adopts the new address silently and saves it in the active profile (old URL kept as
   alternate); details, catalogue and playback continue with no message on screen. Existing
-  installs that still store the old default domain move silently to
-  `https://www.pobreflix.mba/` at startup; the health check now follows cross-host
+  installs that still store a legacy default domain move silently to
+  the current default at startup; the health check now follows cross-host
   redirects and verifies identity on the final page.
 - Subtitle/audio picker list: the list now scrolls with the selected row, so the active
   choice never leaves the screen on large CC lists. Back closes the list again (the key
@@ -130,8 +130,8 @@ small "Novidades" / "What's new" popup once after each update.
 ## v1.2.2 — 2026-12-27
 
 - Real CC/audio options in the DOWN menu: JW Player captions and audio tracks (Canal 1
-  Dubbed) and the vidsrc/stellar subtitle list (Subbed and Canal 2).
-- Canal 2 (superflix): the provider "Voltar" pill is hidden while watching.
+  Dubbed) and the embedded player's subtitle list (Subbed and Canal 2).
+- Canal 2 (embedded provider): the provider "Voltar" pill is hidden while watching.
 - Home: the "Ver tudo" tile only appears after RIGHT on the last card of a mapped row.
 - Includes all v1.2.1 fixes (player fixes, password mask, English UI, "Ver tudo" tabs).
 

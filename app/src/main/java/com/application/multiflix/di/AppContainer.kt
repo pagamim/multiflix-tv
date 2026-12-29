@@ -111,7 +111,7 @@ class AppContainer(context: Context) {
     /** In-app update from the public GitHub releases (pagamim/multiflix-tv). */
     val appUpdater = AppUpdater(appContext, httpClient, applicationScope)
 
-    /** Public IPTV lists (M3UPT) and EPG guide for "TV em Directo". */
+    /** Public IPTV playlist and EPG guide for "TV em Directo". */
     val liveRepository = LiveRepository(appContext, httpClient, applicationScope)
 
     /** Publishes recently opened titles to the Android TV Watch Next row (best effort). */
