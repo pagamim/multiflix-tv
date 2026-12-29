@@ -110,6 +110,7 @@ import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.application.multiflix.domain.model.PlaybackAction
+import com.application.multiflix.domain.model.MediaType
 import com.application.multiflix.playback.EmbedExtraAction
 import com.application.multiflix.playback.EmbedState
 import com.application.multiflix.playback.EmbedTracks
@@ -351,8 +352,37 @@ fun InAppPlayerScreen(
     var introMarkStart by remember { mutableStateOf<Double?>(null) }
     var introHint by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(introContentKey) {
-        introSegment = runCatching { introDao.get(introContentKey) }.getOrNull()
+        val cached = runCatching { introDao.get(introContentKey) }.getOrNull()
+        introSegment = cached
         introMarkStart = null
+        if (cached == null) {
+            val fallbackUri = currentAction.itemId?.let { id ->
+                runCatching { container.contentRepository.resolvePageUrl(id) }.getOrNull()
+            }
+            val auto = runCatching {
+                container.introDbRepository.lookup(
+                    pageUri = currentAction.pageUri,
+                    fallbackPageUri = fallbackUri,
+                    season = currentAction.seasonNumber,
+                    episode = currentAction.episodeNumber,
+                    isMovie = currentAction.mediaType != MediaType.SERIES && currentAction.seasonNumber == null
+                )
+            }.getOrNull()
+            if (auto != null) {
+                val entity = IntroSegmentEntity(
+                    contentKey = introContentKey,
+                    startSeconds = auto.startSeconds,
+                    endSeconds = auto.endSeconds,
+                    source = "introdb",
+                    updatedAt = System.currentTimeMillis()
+                )
+                val stillMissing = runCatching { introDao.get(introContentKey) }.getOrNull() == null
+                if (stillMissing) {
+                    runCatching { introDao.upsert(entity) }
+                    introSegment = entity
+                }
+            }
+        }
     }
     LaunchedEffect(introHint) {
         if (introHint != null) {
@@ -616,6 +646,17 @@ fun InAppPlayerScreen(
         if (embedRunning) {
             delay(140)
             runCatching { rootFocus.requestFocus() }
+        }
+    }
+
+    // Provider pages can focus their own DOM player after load or on touches. Keep the helper
+    // WebView out of focus while an embed stream is active and keep Compose root focused.
+    LaunchedEffect(embedActive, embedWatchdogShowing) {
+        if (!embedActive) return@LaunchedEffect
+        while (true) {
+            session.clearPageFocus()
+            if (!embedWatchdogShowing) runCatching { rootFocus.requestFocus() }
+            delay(500)
         }
     }
 

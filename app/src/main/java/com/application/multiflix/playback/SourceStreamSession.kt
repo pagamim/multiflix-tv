@@ -314,8 +314,15 @@ class SourceStreamSession(
             container.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
             if (webView.isFocused) webView.clearFocus()
             if (container.isFocused) container.clearFocus()
+            // Provider players often focus a DOM element (for example #player) after load.
+            // That focus can swallow D-pad key events even when the Android views are not focusable.
+            webView.evaluateJavascript(
+                "(function(){try{var a=document.activeElement;if(a&&a.blur){a.blur();}if(document.body&&document.body.focus){try{document.body.focus();}catch(e){}}}catch(e){}})()",
+                null
+            )
         }
     }
+
 
     /** Enables images only while the source's own player is on screen. */
     fun setEmbedMode(active: Boolean) {
