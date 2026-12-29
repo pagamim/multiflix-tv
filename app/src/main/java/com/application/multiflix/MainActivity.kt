@@ -38,8 +38,10 @@ class MainActivity : ComponentActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val handler = (application as MultiFlixApp).container.playerDpadKeyHandler
-        if (handler != null && isPlayerDpadKey(event.keyCode)) {
-            if (handler(event)) return true
+        if (isPlayerDpadKey(event.keyCode)) {
+            val handled = handler?.invoke(event)
+            Log.d("PFTPlayer", "dpad key=${event.keyCode} action=${event.action} hasHandler=${handler != null} handled=$handled")
+            if (handled == true) return true
         }
         return super.dispatchKeyEvent(event)
     }
