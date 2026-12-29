@@ -338,6 +338,17 @@ fun InAppPlayerScreen(
     val focusOnRoot = embedRunning ||
         (nativeActive && overlay == PlayerOverlay.NONE && !controlsVisible && mediaError == null && !ended)
 
+    DisposableEffect(embedActive) {
+        container.playerDpadFocusHook = if (embedActive) {
+            {
+                session.clearPageFocus()
+                runCatching { rootFocus.requestFocus() }
+                view.requestFocus()
+            }
+        } else null
+        onDispose { container.playerDpadFocusHook = null }
+    }
+
     // Skip Intro Phase 1 (dev): local segment (manual start/end) per movie/episode content key.
     val introDao = remember(container) { container.database.introSegmentDao() }
     val introContentKey = remember(currentAction.itemId, currentAction.seasonNumber, currentAction.episodeNumber, currentAction.pageUri) {

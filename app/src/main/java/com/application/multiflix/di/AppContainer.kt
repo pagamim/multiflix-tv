@@ -61,6 +61,13 @@ class AppContainer(context: Context) {
         _refreshSignals.value += 1
     }
 
+    /**
+     * Set by the in-app player while an embed stream is on screen. The Activity calls it on
+     * D-pad key down so key events go to the Compose player and never to the provider WebView.
+     */
+    @Volatile
+    var playerDpadFocusHook: (() -> Unit)? = null
+
     val database: AppDatabase = AppDatabase.get(appContext)
     val preferences = UserPreferences(appContext)
 
