@@ -35,6 +35,31 @@ internal val SEEK_ACCELERATION_STAGES: List<SeekAccelerationStage> = listOf(
     SeekAccelerationStage(minHoldMs = 3_000L, secondsPerSecond = 1_800)
 )
 
+/**
+ * Standard keyboard hold (outside the selectable timeline) keeps 1-second precision steps
+ * for the first second, then grows the step so a long hold reaches distant positions
+ * quickly. The steps are driven by a timer, not by key-repeat events.
+ */
+internal data class KeyboardHoldStage(
+    val minHoldMs: Long,
+    val stepSeconds: Int
+)
+
+internal val KEYBOARD_HOLD_STAGES: List<KeyboardHoldStage> = listOf(
+    KeyboardHoldStage(minHoldMs = 0L, stepSeconds = 1),
+    KeyboardHoldStage(minHoldMs = 1_200L, stepSeconds = 2),
+    KeyboardHoldStage(minHoldMs = 2_500L, stepSeconds = 5),
+    KeyboardHoldStage(minHoldMs = 4_000L, stepSeconds = 10)
+)
+
+/** Zero-based index of the standard hold stage for how long the key has been held. */
+internal fun keyboardHoldStageIndex(heldMs: Long): Int =
+    KEYBOARD_HOLD_STAGES.indexOfLast { heldMs >= it.minHoldMs }.coerceAtLeast(0)
+
+/** Seconds added by one standard hold tick for how long the key has been held. */
+internal fun keyboardHoldStepSeconds(heldMs: Long): Int =
+    KEYBOARD_HOLD_STAGES[keyboardHoldStageIndex(heldMs)].stepSeconds
+
 /** Zero-based index of the acceleration stage for how long the key has been held. */
 internal fun seekAccelerationStageIndex(heldMs: Long): Int =
     SEEK_ACCELERATION_STAGES.indexOfLast { heldMs >= it.minHoldMs }.coerceAtLeast(0)

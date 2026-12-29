@@ -2,6 +2,7 @@ package com.application.multiflix
 
 import com.application.multiflix.playback.SEEK_OVERLAY_STEP_SECONDS
 import com.application.multiflix.playback.clampSeekTargetMs
+import com.application.multiflix.playback.keyboardHoldStepSeconds
 import com.application.multiflix.playback.seekAccelerationStageIndex
 import com.application.multiflix.playback.seekAutoConfirmDue
 import com.application.multiflix.playback.seekQuickNavTargetMs
@@ -40,6 +41,19 @@ class SeekExperienceTest {
         assertEquals(180, seekTickStepSeconds(3))
         assertTrue(seekTickStepSeconds(3) > seekTickStepSeconds(1))
         assertTrue(seekTickStepSeconds(1) > seekTickStepSeconds(0))
+    }
+
+    @Test
+    fun standardHoldKeepsPrecisionThenAccelerates() {
+        assertEquals(1, keyboardHoldStepSeconds(0L))
+        assertEquals(1, keyboardHoldStepSeconds(450L))
+        assertEquals(1, keyboardHoldStepSeconds(1_199L))
+        assertEquals(2, keyboardHoldStepSeconds(1_200L))
+        assertEquals(2, keyboardHoldStepSeconds(2_499L))
+        assertEquals(5, keyboardHoldStepSeconds(2_500L))
+        assertEquals(5, keyboardHoldStepSeconds(3_999L))
+        assertEquals(10, keyboardHoldStepSeconds(4_000L))
+        assertEquals(10, keyboardHoldStepSeconds(60_000L))
     }
 
     @Test
