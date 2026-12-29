@@ -16,6 +16,15 @@ play in the app's native player (Media3 ExoPlayer); channels that the source
 serves only as an external player page open that page's player inside the same
 app screen, with the rest of the page hidden and native overlay controls.
 
+## v1.2.10 — Support/feedback forms, automatic IntroDB Skip Intro, fused seek bar (2026-12-29)
+
+- Settings Support: **Pedir suporte** / **Request support** opens a large message field (up to 4000 characters) with a contact e-mail field; **Enviar feedback** / **Send feedback** has the same message field without e-mail. Both have **Enviar** / **Cancelar** buttons, store the message in Supabase and deliver it by e-mail to the MultiFlix team (`mail.informacoes@gmail.com`).
+- Automatic Skip Intro via public IntroDB metadata: the player reads the IMDb/TMDB id from the source page, checks conservative confidence/duration limits, caches the segment in Room and shows **Pular abertura** / **Skip intro** while the intro is active. Manual marking controls remain removed.
+- Fused non-pausing seek bar: one timeline for embed and native playback; Up opens it, Left/Right preview moves (5 s steps, hold accelerates), OK confirms and Back cancels without pausing playback; content info, current time and duration stay visible.
+- Hold Left/Right acceleration works with the physical remote; focused hero/cards scroll fully into view; provider audio/subtitle labels are localized in PT/EN; CC/audio options auto-hide after 5 s; recently watched series dedupe; embed D-pad forwarding/focus fixes; TV text fields open the keyboard with OK.
+- Settings update text now uses **Verificar atualizações** / **Check for updates** without public GitHub wording.
+- Release APK: `docs/multiflix-tv.apk` (versionCode 10210, versionName 1.2.10, signed with the MultiFlix release key, SHA-256 `49205a345dc36487d94d97a198e0f067c2e43d755d2c96d43db316fac8c66bae`); GitHub release: https://github.com/pagamim/multiflix-tv/releases/tag/v1.2.10
+
 ## v1.2.9 — Horizontal focus wrap and mandatory hourly update popup (2026-12-28)
 
 - Circular horizontal focus wrap on every menu and row: Left on the first item jumps to the last item and Right on the last item jumps to the first item (top bar, settings, home hero, catalog filters, details seasons, search, live TV, dialogs and player controls).
