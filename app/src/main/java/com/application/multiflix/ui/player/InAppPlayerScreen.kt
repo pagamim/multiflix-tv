@@ -339,14 +339,10 @@ fun InAppPlayerScreen(
         (nativeActive && overlay == PlayerOverlay.NONE && !controlsVisible && mediaError == null && !ended)
 
     DisposableEffect(embedActive) {
-        container.playerDpadFocusHook = if (embedActive) {
-            {
-                session.clearPageFocus()
-                runCatching { rootFocus.requestFocus() }
-                view.requestFocus()
-            }
+        container.playerDpadKeyHandler = if (embedActive) {
+            { nativeEvent -> view.dispatchKeyEvent(nativeEvent) }
         } else null
-        onDispose { container.playerDpadFocusHook = null }
+        onDispose { container.playerDpadKeyHandler = null }
     }
 
     // Skip Intro Phase 1 (dev): local segment (manual start/end) per movie/episode content key.

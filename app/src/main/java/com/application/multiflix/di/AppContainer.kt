@@ -62,11 +62,11 @@ class AppContainer(context: Context) {
     }
 
     /**
-     * Set by the in-app player while an embed stream is on screen. The Activity calls it on
-     * D-pad key down so key events go to the Compose player and never to the provider WebView.
+     * Set by the in-app player while an embed stream is on screen. The Activity sends D-pad
+     * key events here first so they reach the Compose player and never the provider WebView.
      */
     @Volatile
-    var playerDpadFocusHook: (() -> Unit)? = null
+    var playerDpadKeyHandler: ((android.view.KeyEvent) -> Boolean)? = null
 
     val database: AppDatabase = AppDatabase.get(appContext)
     val preferences = UserPreferences(appContext)

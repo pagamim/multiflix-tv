@@ -37,8 +37,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN && isPlayerDpadKey(event.keyCode)) {
-            (application as MultiFlixApp).container.playerDpadFocusHook?.invoke()
+        val handler = (application as MultiFlixApp).container.playerDpadKeyHandler
+        if (handler != null && isPlayerDpadKey(event.keyCode)) {
+            if (handler(event)) return true
         }
         return super.dispatchKeyEvent(event)
     }
