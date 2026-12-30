@@ -21,6 +21,10 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.version.outputs.code }}
+      name: ${{ steps.version.outputs.name }}
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -157,3 +161,77 @@ jobs:
               --notes-file "$NOTES"
           fi
           echo "Published prerelease $TAG (versionCode $VERSION_CODE)"
+
+  publish-latest:
+    name: Publish rolling dev-latest prerelease
+    needs: build
+    runs-on: ubuntu-latest
+    concurrency:
+      group: dev-latest-publish
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - name: Download APK from numbered dev release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          gh release download "$TAG" --pattern multiflix-dev.apk --dir build --clobber
+          test -f build/multiflix-dev.apk
+          echo "Downloaded build/multiflix-dev.apk from $TAG"
+
+      - name: Prepare rolling release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --json body --jq .body > build/dev-latest-notes.md
+          test -s build/dev-latest-notes.md
+
+      - name: Publish or update dev-latest prerelease
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          VERSION_CODE: ${{ needs.build.outputs.code }}
+          VERSION_NAME: ${{ needs.build.outputs.name }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          set -euo pipefail
+          ROLLING_TAG="dev-latest"
+          # The job concurrency group serializes updates; this guard also stops
+          # an older build from replacing a newer one if publishes arrive out of order.
+          CURRENT_CODE=0
+          if gh release view "$ROLLING_TAG" >/dev/null 2>&1; then
+            CURRENT_META="$(gh release view "$ROLLING_TAG" --json name,body --jq '[.name, .body] | join("\n")')"
+            CURRENT_CODE="$(printf '%s' "$CURRENT_META" | sed -n 's/.*(\([0-9][0-9]*\)).*/\1/p' | head -n 1)"
+            CURRENT_CODE="${CURRENT_CODE:-0}"
+          fi
+          if [ "$VERSION_CODE" -lt "$CURRENT_CODE" ]; then
+            echo "dev-latest already at versionCode $CURRENT_CODE; skipping older build $VERSION_CODE ($TAG)"
+            exit 0
+          fi
+          if gh release view "$ROLLING_TAG" >/dev/null 2>&1; then
+            gh release upload "$ROLLING_TAG" build/multiflix-dev.apk --clobber
+            gh release edit "$ROLLING_TAG" --prerelease --title "MultiFlix Dev $VERSION_NAME" --notes-file build/dev-latest-notes.md
+            RELEASE_ID="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$ROLLING_TAG" --jq .id)"
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" -f target_commitish="$GITHUB_SHA" >/dev/null
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$ROLLING_TAG" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          else
+            gh release create "$ROLLING_TAG" build/multiflix-dev.apk \
+              --target "$GITHUB_SHA" \
+              --prerelease \
+              --title "MultiFlix Dev $VERSION_NAME" \
+              --notes-file build/dev-latest-notes.md
+          fi
+          ASSETS="$(gh release view "$ROLLING_TAG" --json assets --jq '.assets[].name')"
+          if [ "$ASSETS" != "multiflix-dev.apk" ]; then
+            echo "Unexpected dev-latest assets: $ASSETS" >&2
+            exit 1
+          fi
+          echo "Updated $ROLLING_TAG to $VERSION_NAME ($VERSION_CODE) from $TAG"
