@@ -674,7 +674,7 @@ private fun LiveDirectoryChannel.toEmbedItem(): LiveEmbedItem = LiveEmbedItem(
     title = name,
     subtitle = category.takeIf { it.isNotBlank() }?.let(::localizedCategory),
     logoUrl = logoUrl,
-    embeds = embeds.filter { it.playable }
+    providers = providers.filter { it.playable }
 )
 
 private fun LiveDirectoryMatch.toEmbedItem(): LiveEmbedItem = LiveEmbedItem(
@@ -686,7 +686,7 @@ private fun LiveDirectoryMatch.toEmbedItem(): LiveEmbedItem = LiveEmbedItem(
         startMs.takeIf { it > 0 }?.let(::formatLiveDayTime)
     ).joinToString(" · ").takeIf { it.isNotEmpty() },
     logoUrl = posterUrl,
-    embeds = embeds.filter { it.playable }
+    providers = providers.filter { it.playable }
 )
 
 private fun localizedCategory(raw: String): String = when (raw.trim().lowercase(Locale.ROOT)) {

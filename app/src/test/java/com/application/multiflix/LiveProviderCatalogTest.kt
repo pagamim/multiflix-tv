@@ -1,0 +1,213 @@
+package com.application.multiflix
+
+import com.application.multiflix.data.live.LIVE_PROVIDER_PRIMARY
+import com.application.multiflix.data.live.LIVE_PROVIDER_SECONDARY
+import com.application.multiflix.data.live.LiveDirectoryChannel
+import com.application.multiflix.data.live.LiveDirectoryMatch
+import com.application.multiflix.data.live.LiveMatchStatus
+import com.application.multiflix.data.live.LiveProvider
+import com.application.multiflix.data.live.LiveSecondaryCatalog
+import com.application.multiflix.data.live.LiveStream
+import com.application.multiflix.data.live.LiveDirectoryRepository
+import com.application.multiflix.data.live.SecondaryChannel
+import com.application.multiflix.data.live.SecondaryEvent
+import com.application.multiflix.data.live.SecondaryOption
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LiveProviderCatalogTest {
+
+    @Test
+    fun parseChannelsBuildsPrimaryProviderAndFiltersNonHttps() {
+        val raw = """
+            {
+              "success": true,
+              "data": [
+                {
+                  "id": "globo",
+                  "name": "Globo",
+                  "category": "Canais Abertos",
+                  "logo_url": "https://cdn.example/globo.png",
+                  "embeds": [
+                    {"provider": "Globo São Paulo", "quality": "FULL HD", "embed_url": "https://rdcanais.pro/globosp"},
+                    {"provider": "Insecure", "quality": "HD", "embed_url": "http://insecure.example/globo"}
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+        val channels = LiveDirectoryRepository.parseChannels(raw)
+        assertEquals(1, channels.size)
+        val channel = channels.single()
+        assertEquals("Globo", channel.name)
+        assertEquals(1, channel.providers.size)
+        val provider = channel.providers.single()
+        assertEquals(LIVE_PROVIDER_PRIMARY, provider.key)
+        assertEquals(listOf("Globo São Paulo"), provider.playableStreams.map { it.label })
+        assertEquals("FULL HD", provider.playableStreams.single().quality)
+        assertTrue(channel.playable)
+    }
+
+    @Test
+    fun glodoRegionalsBecomeLazySecondaryFeedsAndNonRegionalChildrenDoNot() {
+        val primary = channel(
+            id = "globo",
+            name = "Globo",
+            providers = listOf(
+                LiveProvider(
+                    key = LIVE_PROVIDER_PRIMARY,
+                    streams = listOf(LiveStream("Globo São Paulo", "FULL HD", "https://primary.example/globosp"))
+                )
+            )
+        )
+        val secondary = listOf(
+            secondaryChannel("1", "Assistir Globo SP ao vivo online", "https://secondary.example/canal/globo-sp-ao-vivo/"),
+            secondaryChannel("2", "Assistir Globo RJ ao vivo online", "https://secondary.example/canal/globo-rj-ao-vivo/"),
+            secondaryChannel("3", "Assistir Globo News ao vivo online", "https://secondary.example/canal/globo-news-ao-vivo/"),
+            secondaryChannel("4", "Assistir Sportv ao vivo online", "https://secondary.example/canal/sportv-ao-vivo/")
+        )
+
+        val merged = LiveSecondaryCatalog.mergeChannels(listOf(primary), secondary)
+        val providers = merged.single().providers
+        assertEquals(2, providers.size)
+        assertEquals(LIVE_PROVIDER_PRIMARY, providers[0].key)
+        val link2 = providers[1]
+        assertEquals(LIVE_PROVIDER_SECONDARY, link2.key)
+        assertTrue(link2.needsResolve)
+        assertEquals(
+            listOf("Globo RJ", "Globo SP"),
+            link2.lazyFeeds.map { it.label }.sorted()
+        )
+        assertFalse(link2.lazyFeeds.any { it.label.contains("News") })
+        assertTrue(link2.lazyFeeds.all { it.url.startsWith("https://secondary.example/") })
+    }
+
+    @Test
+    fun exactSecondaryChannelMatchesAndRegionalRules() {
+        assertTrue(LiveSecondaryCatalog.matchesRegionalChild("Globo", "Globo SP"))
+        assertTrue(LiveSecondaryCatalog.matchesRegionalChild("Globo", "Globo Rio de Janeiro"))
+        assertFalse(LiveSecondaryCatalog.matchesRegionalChild("Globo", "Globo News"))
+        assertFalse(LiveSecondaryCatalog.matchesRegionalChild("Globo", "Globo Novelas"))
+        assertFalse(LiveSecondaryCatalog.matchesRegionalChild("Sportv", "Sportv 2"))
+
+        val primary = channel(
+            id = "sportv",
+            name = "Sportv",
+            providers = listOf(
+                LiveProvider(
+                    key = LIVE_PROVIDER_PRIMARY,
+                    streams = listOf(LiveStream("Servidor Premium", "FULL HD", "https://primary.example/sportv"))
+                )
+            )
+        )
+        val merged = LiveSecondaryCatalog.mergeChannels(
+            listOf(primary),
+            listOf(secondaryChannel("9", "Assistir Sportv ao vivo online", "https://secondary.example/canal/sportv-ao-vivo/"))
+        )
+        assertEquals(2, merged.single().providers.size)
+        assertEquals("Sportv", merged.single().providers[1].lazyFeeds.single().label)
+    }
+
+    @Test
+    fun playerOptionsAreHttpsOnlyDeduplicatedAndKeepOrder() {
+        val html = """
+            <section>
+              <button type="button" data-player-url="https://rdcanais.pro/sportv">▶ Assistir Sportv</button>
+              <button type="button" data-player-url="https://rdcanais.pro/sportv">Opção 1</button>
+              <button type="button" data-player-url="https://11fbec48f0c5040050899e0fc9278bf7.ebtv2.lat/sportv">Opção 3</button>
+              <button type="button" data-player-url="http://insecure.example/sportv">Opção 4</button>
+              <button type="button" data-player-url="https://v1.rdembed.online/sportv">Opção 5</button>
+            </section>
+        """.trimIndent()
+        val options = LiveSecondaryCatalog.parsePlayerOptions(html)
+        assertEquals(
+            listOf(
+                "https://rdcanais.pro/sportv",
+                "https://11fbec48f0c5040050899e0fc9278bf7.ebtv2.lat/sportv",
+                "https://v1.rdembed.online/sportv"
+            ),
+            options.map { it.url }
+        )
+    }
+
+    @Test
+    fun eventMergeMatchesTeamOrderIgnoringDateAndAddsFeedLabels() {
+        assertEquals(
+            LiveSecondaryCatalog.eventMatchKey("Assistir Benfica x Sporting ao vivo online 30/12/2026"),
+            LiveSecondaryCatalog.eventMatchKey("Sporting x Benfica")
+        )
+        val primary = LiveDirectoryMatch(
+            id = "m1",
+            title = "Benfica x Sporting",
+            description = null,
+            posterUrl = null,
+            category = "Futebol",
+            competition = "Liga Portugal",
+            startMs = 1_700_000_000_000L,
+            status = LiveMatchStatus.LIVE,
+            popular = true,
+            providers = listOf(
+                LiveProvider(
+                    key = LIVE_PROVIDER_PRIMARY,
+                    streams = listOf(
+                        LiveStream("ESPN 3", "HD", "https://embedzaum.st/benfica-x-sporting-1"),
+                        LiveStream("Benfica TV", "HD", "https://embedzaum.st/benfica-x-sporting-2")
+                    )
+                )
+            )
+        )
+        val event = SecondaryEvent(
+            id = "e1",
+            title = "Assistir Benfica x Sporting ao vivo online 30/12/2026",
+            pageUrl = "https://secondary.example/event",
+            startMs = 1_700_000_100_000L,
+            options = listOf(
+                SecondaryOption("https://embedzaum.st/benfica-x-sporting-1", "Opção 1"),
+                SecondaryOption("https://nphd.bar/tv/pt_eleven2", "Opção 2"),
+                SecondaryOption("https://b0f6cf3b6b71ba4b9bee5192e7d51f16.ebtv2.lat/espn3", "Opção 3"),
+                SecondaryOption("http://insecure.example/event", "Opção 4")
+            )
+        )
+        val merged = LiveSecondaryCatalog.mergeMatches(listOf(primary), listOf(event)).single()
+        assertEquals(2, merged.providers.size)
+        val link2 = merged.providers[1]
+        assertEquals(LIVE_PROVIDER_SECONDARY, link2.key)
+        assertEquals(listOf("Eleven 2", "ESPN 3"), link2.playableStreams.map { it.label })
+        assertTrue(link2.playableStreams.none { it.url == "https://embedzaum.st/benfica-x-sporting-1" })
+        assertFalse(link2.needsResolve)
+        assertTrue(merged.playable)
+    }
+
+    @Test
+    fun urlDerivedLabelsNeverExposeHost() {
+        val streams = LiveSecondaryCatalog.buildEventStreams(
+            listOf(
+                SecondaryOption("https://some-host.example/espn4", "Opção 1"),
+                SecondaryOption("https://other-host.example/tv/espn4", "Opção 2"),
+                SecondaryOption("https://third-host.example/extra/eventos6", "Opção 3")
+            )
+        )
+        assertEquals(listOf("ESPN 4", "ESPN 4 · 2", "Stream 3"), streams.map { it.label })
+        assertTrue(streams.none { it.label.contains("host", ignoreCase = true) })
+    }
+
+    private fun channel(id: String, name: String, providers: List<LiveProvider>) = LiveDirectoryChannel(
+        id = id,
+        name = name,
+        description = null,
+        logoUrl = null,
+        category = "Canais Abertos",
+        providers = providers,
+        now = null,
+        next = null
+    )
+
+    private fun secondaryChannel(id: String, title: String, pageUrl: String) = SecondaryChannel(
+        id = id,
+        title = title,
+        slug = title.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-'),
+        pageUrl = pageUrl
+    )
+}

@@ -4,6 +4,9 @@ import com.application.multiflix.data.source.JsonCodec
 import com.application.multiflix.i18n.l
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -16,6 +19,7 @@ import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 data class LiveDirectoryResult<T>(
     val data: T,
@@ -31,11 +35,20 @@ class LiveDirectoryRepository(
     private val dir: File,
     private val httpClient: OkHttpClient,
     private val clock: () -> Long = System::currentTimeMillis,
-    private val baseUrl: String = DEFAULT_BASE_URL
+    private val baseUrl: String = DEFAULT_BASE_URL,
+    private val secondaryCatalog: LiveSecondaryCatalog? =
+        if (baseUrl == DEFAULT_BASE_URL) LiveSecondaryCatalog(dir, httpClient, clock) else null
 ) {
     private val channelsFile = File(dir, "directory_channels.json")
     private val matchesFile = File(dir, "directory_matches.json")
     private val mutex = Mutex()
+    private val probeClient: OkHttpClient by lazy {
+        httpClient.newBuilder()
+            .callTimeout(4, TimeUnit.SECONDS)
+            .connectTimeout(3, TimeUnit.SECONDS)
+            .readTimeout(4, TimeUnit.SECONDS)
+            .build()
+    }
 
     @Volatile
     private var channelsCache: List<LiveDirectoryChannel>? = null
@@ -46,6 +59,19 @@ class LiveDirectoryRepository(
     private var matchesCachedAt = 0L
 
     suspend fun channels(force: Boolean = false): LiveDirectoryResult<List<LiveDirectoryChannel>> =
+        coroutineScope {
+            val secondaryTask = secondaryCatalog?.let { catalog ->
+                async { catalog.loadChannels(force) }
+            }
+            val primary = primaryChannels(force)
+            val secondary = secondaryTask?.await()
+            LiveDirectoryResult(
+                data = LiveSecondaryCatalog.mergeChannels(primary.data, secondary),
+                stale = primary.stale
+            )
+        }
+
+    private suspend fun primaryChannels(force: Boolean = false): LiveDirectoryResult<List<LiveDirectoryChannel>> =
         withContext(Dispatchers.IO) {
             mutex.withLock {
                 val now = clock()
@@ -93,6 +119,19 @@ class LiveDirectoryRepository(
         }
 
     suspend fun matches(force: Boolean = false): LiveDirectoryResult<List<LiveDirectoryMatch>> =
+        coroutineScope {
+            val secondaryTask = secondaryCatalog?.let { catalog ->
+                async { catalog.loadEvents(force) }
+            }
+            val primary = primaryMatches(force)
+            val secondary = secondaryTask?.await()
+            LiveDirectoryResult(
+                data = LiveSecondaryCatalog.mergeMatches(primary.data, secondary),
+                stale = primary.stale
+            )
+        }
+
+    private suspend fun primaryMatches(force: Boolean = false): LiveDirectoryResult<List<LiveDirectoryMatch>> =
         withContext(Dispatchers.IO) {
             mutex.withLock {
                 val now = clock()
@@ -135,6 +174,68 @@ class LiveDirectoryRepository(
                 }
             }
         }
+
+    /** Streams of a provider; lazy channel pages are fetched only when needed. */
+    suspend fun resolveStreams(provider: LiveProvider): List<LiveStream> {
+        if (provider.playableStreams.isNotEmpty()) return provider.playableStreams
+        if (provider.lazyFeeds.isEmpty() || secondaryCatalog == null) return emptyList()
+        val catalog = secondaryCatalog
+        val resolved = coroutineScope {
+            provider.lazyFeeds.map { feed ->
+                async {
+                    feed to catalog.resolveChannelOptions(feed.url)
+                }
+            }.awaitAll()
+        }
+        val result = mutableListOf<LiveStream>()
+        val seenUrls = mutableSetOf<String>()
+        for ((feed, options) in resolved) {
+            var alternate = 0
+            for (option in options) {
+                val url = option.url.trim()
+                if (!url.startsWith("https://", ignoreCase = true)) continue
+                if (!seenUrls.add(url)) continue
+                alternate += 1
+                val label = if (alternate == 1) feed.label else "${feed.label} · $alternate"
+                result += LiveStream(label = label, quality = "", url = url)
+            }
+        }
+        return result
+    }
+
+    /** Quick HEAD probe used only to pick the fastest healthy failover stream. */
+    suspend fun probeStreams(streams: List<LiveStream>): List<LiveStreamProbe> = coroutineScope {
+        streams
+            .filter { it.playable }
+            .distinctBy { it.url }
+            .take(MAX_PROBE_STREAMS)
+            .map { stream ->
+                async(Dispatchers.IO) {
+                    val started = System.nanoTime()
+                    val request = Request.Builder()
+                        .url(stream.url)
+                        .head()
+                        .header("User-Agent", USER_AGENT)
+                        .header("Accept", "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5")
+                        .build()
+                    val healthy = try {
+                        probeClient.newCall(request).execute().use { response ->
+                            response.isSuccessful || response.code == 405 || response.code in 300..399
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        false
+                    }
+                    LiveStreamProbe(
+                        url = stream.url,
+                        healthy = healthy,
+                        elapsedMs = (System.nanoTime() - started) / 1_000_000L
+                    )
+                }
+            }
+            .awaitAll()
+    }
 
     private fun httpGetText(url: String): String {
         if (!url.startsWith("https://", ignoreCase = true) && !url.startsWith("http://127.0.0.1", ignoreCase = true)) {
@@ -183,6 +284,7 @@ class LiveDirectoryRepository(
         private const val USER_AGENT = "multiflix-tv/1.1"
         private const val CHANNELS_TTL_MS = 3L * 60L * 1000L
         private const val MATCHES_TTL_MS = 2L * 60L * 1000L
+        private const val MAX_PROBE_STREAMS = 20
         private val matchDateFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.US)
 
         internal fun parseChannels(raw: String): List<LiveDirectoryChannel> {
@@ -207,7 +309,11 @@ class LiveDirectoryRepository(
                         description = dto.description?.trim()?.takeIf { it.isNotEmpty() },
                         logoUrl = dto.logoUrl?.trim()?.takeIf { it.startsWith("https://", ignoreCase = true) },
                         category = dto.category.trim(),
-                        embeds = dto.embeds.mapIndexedNotNull { index, embed -> embed.toModel(index) },
+                        providers = listOfNotNull(
+                            primaryProvider(
+                                dto.embeds.mapIndexedNotNull { index, embed -> embed.toStream(index) }
+                            )
+                        ),
                         now = epg?.current.toProgramme(),
                         next = epg?.next.toProgramme()
                     )
@@ -240,7 +346,11 @@ class LiveDirectoryRepository(
                             startMs = parseStartMs(dto.startTimestamp, dto.startTime),
                             status = parseStatus(dto.status),
                             popular = dto.popular,
-                            embeds = dto.embeds.mapIndexedNotNull { index, embed -> embed.toModel(index) }
+                            providers = listOfNotNull(
+                                primaryProvider(
+                                    dto.embeds.mapIndexedNotNull { index, embed -> embed.toStream(index) }
+                                )
+                            )
                         )
                     }
             )
@@ -279,11 +389,20 @@ class LiveDirectoryRepository(
             }.getOrDefault(0L)
         }
 
-        private fun DirectoryEmbedDto.toModel(index: Int): LiveEmbed? {
+        private fun primaryProvider(streams: List<LiveStream>): LiveProvider? {
+            val playable = streams.filter { it.playable }
+            if (playable.isEmpty()) return null
+            return LiveProvider(
+                key = LIVE_PROVIDER_PRIMARY,
+                streams = playable
+            )
+        }
+
+        private fun DirectoryEmbedDto.toStream(index: Int): LiveStream? {
             val url = embedUrl.trim()
             if (!url.startsWith("https://", ignoreCase = true)) return null
-            return LiveEmbed(
-                provider = provider.trim().ifEmpty { "Servidor ${index + 1}" },
+            return LiveStream(
+                label = provider.trim().ifEmpty { "Stream ${index + 1}" },
                 quality = quality.trim(),
                 url = url
             )

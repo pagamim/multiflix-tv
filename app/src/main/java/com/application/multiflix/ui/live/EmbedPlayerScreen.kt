@@ -3,22 +3,15 @@ package com.application.multiflix.ui.live
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
@@ -26,6 +19,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -34,7 +29,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -42,14 +36,14 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.application.multiflix.data.live.LiveEmbed
 import com.application.multiflix.data.live.LiveEmbedItem
+import com.application.multiflix.data.live.LiveProvider
+import com.application.multiflix.data.live.LiveStream
 import com.application.multiflix.i18n.l
 import com.application.multiflix.playback.EmbedPlaybackState
 import com.application.multiflix.playback.EmbedPlayerSession
@@ -57,8 +51,18 @@ import com.application.multiflix.ui.LocalAppContainer
 import com.application.multiflix.ui.components.AppText
 import com.application.multiflix.ui.components.SmallBadge
 import com.application.multiflix.ui.theme.MultiFlixColors
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+
+private const val MAX_FAILOVER_PROBE = 20
+
+private fun initialProviderIndex(providers: List<LiveProvider>): Int {
+    val eager = providers.indexOfFirst { it.playableStreams.isNotEmpty() }
+    if (eager >= 0) return eager
+    val any = providers.indexOfFirst { it.playable }
+    return any.coerceAtLeast(0)
+}
 
 @Composable
 fun EmbedPlayerScreen(
@@ -74,22 +78,35 @@ fun EmbedPlayerScreen(
         val initial = startIndex.takeIf { items.getOrNull(it)?.playable == true }
             ?: playableIndices.firstOrNull()
             ?: 0
-        mutableStateOf(initial.coerceIn(0, (items.size - 1).coerceAtLeast(0)))
+        mutableIntStateOf(initial.coerceIn(0, (items.size - 1).coerceAtLeast(0)))
     }
-    var selectedEmbed by remember { mutableStateOf(0) }
-    var reloadKey by remember { mutableStateOf(0) }
-    var pickerVisible by remember { mutableStateOf(false) }
-    var overlayVisible by remember { mutableStateOf(true) }
-    var overlayTick by remember { mutableStateOf(0) }
+    val item = items.getOrNull(index)
+    val providers = remember(item) { item?.providers.orEmpty() }
+
+    var providerIndex by remember(index) { mutableIntStateOf(initialProviderIndex(providers)) }
+    var streamIndex by remember(index) { mutableIntStateOf(0) }
+    var reloadKey by remember(index) { mutableIntStateOf(0) }
+    var panelMode by remember(index) { mutableStateOf(EmbedPanelMode.NONE) }
+    var panelRow by remember(index) { mutableIntStateOf(0) }
+    var listSelection by remember(index) { mutableIntStateOf(0) }
+    var overlayVisible by remember(index) { mutableStateOf(true) }
+    var overlayTick by remember(index) { mutableIntStateOf(0) }
+    var resolvingProvider by remember(index) { mutableStateOf<Int?>(null) }
+    var failoverInFlight by remember(index) { mutableStateOf(false) }
+    val resolvedStreams = remember(index) { mutableStateMapOf<Int, List<LiveStream>>() }
+    val failedProviders = remember(index) { mutableStateMapOf<Int, String>() }
+    val triedUrls = remember(index) { mutableSetOf<String>() }
     val rootFocus = remember { FocusRequester() }
 
-    val item = items.getOrNull(index)
-    val embeds = remember(item) { item?.playableEmbeds ?: emptyList() }
-    val selectedEmbedIndex = selectedEmbed.coerceIn(0, (embeds.size - 1).coerceAtLeast(0))
-    val embed = embeds.getOrNull(selectedEmbedIndex)
+    val currentProvider = providers.getOrNull(providerIndex)
+    val currentStreams = resolvedStreams[providerIndex] ?: currentProvider?.playableStreams.orEmpty()
+    val selectedStreamIndex = streamIndex.coerceIn(0, (currentStreams.size - 1).coerceAtLeast(0))
+    val stream = currentStreams.getOrNull(selectedStreamIndex)
+    val resolvingCurrent = resolvingProvider == providerIndex ||
+        (currentProvider?.needsResolve == true && resolvedStreams[providerIndex] == null && !failedProviders.containsKey(providerIndex))
 
-    val session = remember(item?.id, selectedEmbedIndex, reloadKey) {
-        embed?.let { EmbedPlayerSession(context, it.url) }
+    val session = remember(item?.id, providerIndex, stream?.url, reloadKey) {
+        stream?.let { EmbedPlayerSession(context, it.url) }
     }
     DisposableEffect(session) {
         onDispose { session?.destroy() }
@@ -110,8 +127,15 @@ fun EmbedPlayerScreen(
             timedOut = true
         }
     }
-    val errorMessage = (playbackState as? EmbedPlaybackState.Error)?.message
-        ?: if (timedOut) l("O vídeo demorou demasiado a carregar.", "The video took too long to load.") else null
+    val providerError = if (stream == null) {
+        failedProviders[providerIndex] ?: if (currentProvider?.playable == true) null
+        else l("Sem servidor HTTPS disponível.", "No HTTPS server available.")
+    } else null
+    val rawPlaybackError = if (stream != null) (playbackState as? EmbedPlaybackState.Error)?.message else null
+    val timeoutError = if (timedOut && stream != null) {
+        l("O vídeo demorou demasiado a carregar.", "The video took too long to load.")
+    } else null
+    val errorMessage = providerError ?: rawPlaybackError ?: timeoutError
 
     DisposableEffect(Unit) {
         container.playerDpadKeyHandler = { nativeEvent -> view.dispatchKeyEvent(nativeEvent) }
@@ -119,38 +143,191 @@ fun EmbedPlayerScreen(
             if (container.playerDpadKeyHandler != null) container.playerDpadKeyHandler = null
         }
     }
-
-    DisposableEffect(playbackState, index, selectedEmbedIndex) {
+    DisposableEffect(playbackState, index, providerIndex, selectedStreamIndex) {
         session?.clearPageFocus()
         onDispose { }
     }
 
-    BackHandler {
-        if (pickerVisible) pickerVisible = false else onClose()
+    LaunchedEffect(index, providerIndex) {
+        val provider = providers.getOrNull(providerIndex) ?: return@LaunchedEffect
+        val available = resolvedStreams[providerIndex] ?: provider.playableStreams
+        if (available.isEmpty() && provider.needsResolve) {
+            resolvingProvider = providerIndex
+            val streams = try {
+                container.liveDirectoryRepository.resolveStreams(provider)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                emptyList()
+            }
+            resolvingProvider = null
+            if (streams.isEmpty()) {
+                failedProviders[providerIndex] = l("Sem streams disponíveis neste link.", "No streams available on this link.")
+            } else {
+                failedProviders.remove(providerIndex)
+                resolvedStreams[providerIndex] = streams
+                streamIndex = 0
+                reloadKey++
+            }
+        } else if (available.isNotEmpty()) {
+            failedProviders.remove(providerIndex)
+        }
     }
 
-    LaunchedEffect(overlayVisible, overlayTick, index, pickerVisible, playbackState) {
-        if (overlayVisible && !pickerVisible && playbackState is EmbedPlaybackState.Ready) {
+    LaunchedEffect(session) {
+        stream?.url?.let { triedUrls.add(it) }
+    }
+
+    fun selectProvider(target: Int, closePanel: Boolean) {
+        if (target !in providers.indices) return
+        providerIndex = target
+        streamIndex = 0
+        triedUrls.clear()
+        failoverInFlight = false
+        reloadKey++
+        overlayVisible = true
+        overlayTick++
+        if (closePanel) panelMode = EmbedPanelMode.NONE
+    }
+
+    fun selectStream(target: Int, closePanel: Boolean) {
+        val list = currentStreams
+        if (target !in list.indices) return
+        streamIndex = target
+        triedUrls.clear()
+        triedUrls.add(list[target].url)
+        failoverInFlight = false
+        reloadKey++
+        overlayVisible = true
+        overlayTick++
+        if (closePanel) panelMode = EmbedPanelMode.NONE
+    }
+
+    suspend fun tryNextAlternative() {
+        if (failoverInFlight) return
+        stream?.url?.let { triedUrls.add(it) }
+        val known = mutableListOf<Pair<Int, Int>>()
+        var lazyProvider: Int? = null
+        providers.forEachIndexed { pi, provider ->
+            val list = resolvedStreams[pi] ?: provider.playableStreams
+            if (list.isNotEmpty()) {
+                list.forEachIndexed { si, candidate ->
+                    if (candidate.playable && candidate.url !in triedUrls) known += pi to si
+                }
+            } else if (provider.needsResolve && !failedProviders.containsKey(pi) && pi !in resolvedStreams.keys && lazyProvider == null) {
+                lazyProvider = pi
+            }
+        }
+
+        fun streamsOf(pi: Int): List<LiveStream> =
+            resolvedStreams[pi] ?: providers.getOrNull(pi)?.playableStreams.orEmpty()
+
+        suspend fun fastestHealthy(candidates: List<Pair<Int, Int>>): Pair<Int, Int>? {
+            if (candidates.isEmpty()) return null
+            val probes = try {
+                container.liveDirectoryRepository.probeStreams(
+                    candidates.map { (pi, si) -> streamsOf(pi)[si] }
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                emptyList()
+            }
+            val byUrl = probes.associateBy { it.url }
+            return candidates
+                .mapNotNull { position ->
+                    val url = streamsOf(position.first).getOrNull(position.second)?.url ?: return@mapNotNull null
+                    val probe = byUrl[url] ?: return@mapNotNull null
+                    if (probe.healthy) position to probe.elapsedMs else null
+                }
+                .minByOrNull { it.second }
+                ?.first
+        }
+
+        fun activateKnown(target: Pair<Int, Int>) {
+            providerIndex = target.first
+            streamIndex = target.second
+            failedProviders.remove(target.first)
+            reloadKey++
+            overlayVisible = true
+            overlayTick++
+        }
+
+        val healthy = fastestHealthy(known.take(MAX_FAILOVER_PROBE))
+        if (healthy != null) {
+            activateKnown(healthy)
+            return
+        }
+
+        val lazyIndex = lazyProvider
+        if (lazyIndex != null) {
+            failoverInFlight = true
+            val provider = providers.getOrNull(lazyIndex)
+            resolvingProvider = lazyIndex
+            val streams = try {
+                if (provider != null) container.liveDirectoryRepository.resolveStreams(provider) else emptyList()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                emptyList()
+            }
+            resolvingProvider = null
+            if (streams.isEmpty()) {
+                failedProviders[lazyIndex] = l("Sem streams disponíveis neste link.", "No streams available on this link.")
+                failoverInFlight = false
+                tryNextAlternative()
+                return
+            }
+            failedProviders.remove(lazyIndex)
+            resolvedStreams[lazyIndex] = streams
+            val resolvedCandidates = streams.mapIndexedNotNull { si, candidate ->
+                if (candidate.playable && candidate.url !in triedUrls) lazyIndex to si else null
+            }
+            val target = fastestHealthy(resolvedCandidates.take(MAX_FAILOVER_PROBE))
+                ?: resolvedCandidates.firstOrNull()
+            if (target != null) activateKnown(target)
+            failoverInFlight = false
+            return
+        }
+
+        if (known.isNotEmpty()) {
+            activateKnown(known.first())
+        }
+    }
+
+    LaunchedEffect(errorMessage, stream?.url, index) {
+        if (errorMessage != null) {
+            delay(50)
+            tryNextAlternative()
+        }
+    }
+
+    fun openPanel() {
+        panelMode = EmbedPanelMode.ROWS
+        panelRow = 0
+        listSelection = providerIndex
+        overlayVisible = true
+        overlayTick++
+    }
+
+    BackHandler {
+        when (panelMode) {
+            EmbedPanelMode.NONE -> onClose()
+            EmbedPanelMode.ROWS -> panelMode = EmbedPanelMode.NONE
+            else -> panelMode = EmbedPanelMode.ROWS
+        }
+    }
+
+    LaunchedEffect(panelMode, index, stream?.url, reloadKey) {
+        delay(60)
+        runCatching { rootFocus.requestFocus() }
+        session?.clearPageFocus()
+    }
+
+    LaunchedEffect(overlayVisible, overlayTick, index, panelMode, playbackState) {
+        if (overlayVisible && panelMode == EmbedPanelMode.NONE && playbackState is EmbedPlaybackState.Ready) {
             delay(5_000)
             overlayVisible = false
-        }
-    }
-
-    LaunchedEffect(pickerVisible, index, selectedEmbedIndex, reloadKey) {
-        if (!pickerVisible) {
-            delay(90)
-            runCatching { rootFocus.requestFocus() }
-            session?.clearPageFocus()
-        }
-    }
-
-    val pickerListState = rememberLazyListState()
-    val pickerRequesters = remember(embeds) { List(embeds.size) { FocusRequester() } }
-    LaunchedEffect(pickerVisible, embeds) {
-        if (pickerVisible && embeds.isNotEmpty()) {
-            pickerListState.scrollToItem(selectedEmbedIndex)
-            delay(100)
-            runCatching { pickerRequesters.getOrNull(selectedEmbedIndex)?.requestFocus() }
         }
     }
 
@@ -159,10 +336,6 @@ fun EmbedPlayerScreen(
         val currentPos = playableIndices.indexOf(index).let { if (it < 0) 0 else it }
         val nextPos = (currentPos + direction + playableIndices.size) % playableIndices.size
         index = playableIndices[nextPos]
-        selectedEmbed = 0
-        pickerVisible = false
-        overlayVisible = true
-        overlayTick++
     }
 
     Box(
@@ -172,7 +345,6 @@ fun EmbedPlayerScreen(
             .focusRequester(rootFocus)
             .focusable()
             .onPreviewKeyEvent { event ->
-                if (pickerVisible) return@onPreviewKeyEvent false
                 if (event.type != KeyEventType.KeyDown) {
                     return@onPreviewKeyEvent when (event.key) {
                         Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown,
@@ -181,42 +353,111 @@ fun EmbedPlayerScreen(
                     }
                 }
                 val repeat = event.nativeKeyEvent.repeatCount > 0
-                when (event.key) {
-                    Key.DirectionLeft -> {
-                        if (!repeat) stepItem(-1)
-                        true
-                    }
-                    Key.DirectionRight -> {
-                        if (!repeat) stepItem(1)
-                        true
-                    }
-                    Key.DirectionUp -> {
-                        if (!repeat && embeds.size > 1) {
-                            pickerVisible = true
-                            overlayVisible = true
-                            overlayTick++
-                        }
-                        true
-                    }
-                    Key.DirectionDown -> {
-                        if (!repeat) {
-                            overlayVisible = !overlayVisible
-                            overlayTick++
-                        }
-                        true
-                    }
-                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
-                        if (!repeat) {
-                            if (errorMessage != null) {
-                                reloadKey++
-                            } else {
-                                overlayVisible = !overlayVisible
-                                overlayTick++
+                if (panelMode != EmbedPanelMode.NONE) {
+                    val mode = panelMode
+                    when (event.key) {
+                        Key.DirectionUp -> {
+                            if (!repeat) {
+                                if (mode == EmbedPanelMode.ROWS) {
+                                    panelRow = (panelRow + 1) % 2
+                                } else {
+                                    val count = if (mode == EmbedPanelMode.LINKS) providers.size else currentStreams.size
+                                    if (count > 0) listSelection = (listSelection - 1 + count) % count
+                                }
                             }
+                            true
                         }
-                        true
+                        Key.DirectionDown -> {
+                            if (!repeat) {
+                                if (mode == EmbedPanelMode.ROWS) {
+                                    panelRow = (panelRow + 1) % 2
+                                } else {
+                                    val count = if (mode == EmbedPanelMode.LINKS) providers.size else currentStreams.size
+                                    if (count > 0) listSelection = (listSelection + 1) % count
+                                }
+                            }
+                            true
+                        }
+                        Key.DirectionLeft -> {
+                            if (!repeat) {
+                                if (mode == EmbedPanelMode.ROWS && panelRow == 0) {
+                                    if (providers.size > 1) {
+                                        selectProvider((providerIndex - 1 + providers.size) % providers.size, closePanel = false)
+                                    }
+                                } else if (mode == EmbedPanelMode.ROWS && panelRow == 1) {
+                                    if (currentStreams.size > 1) {
+                                        selectStream((selectedStreamIndex - 1 + currentStreams.size) % currentStreams.size, closePanel = false)
+                                    }
+                                }
+                            }
+                            true
+                        }
+                        Key.DirectionRight -> {
+                            if (!repeat) {
+                                if (mode == EmbedPanelMode.ROWS && panelRow == 0) {
+                                    if (providers.size > 1) {
+                                        selectProvider((providerIndex + 1) % providers.size, closePanel = false)
+                                    }
+                                } else if (mode == EmbedPanelMode.ROWS && panelRow == 1) {
+                                    if (currentStreams.size > 1) {
+                                        selectStream((selectedStreamIndex + 1) % currentStreams.size, closePanel = false)
+                                    }
+                                }
+                            }
+                            true
+                        }
+                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                            if (!repeat) {
+                                if (mode == EmbedPanelMode.ROWS) {
+                                    if (panelRow == 0) {
+                                        panelMode = EmbedPanelMode.LINKS
+                                        listSelection = providerIndex
+                                    } else if (currentStreams.isNotEmpty()) {
+                                        panelMode = EmbedPanelMode.STREAMS
+                                        listSelection = selectedStreamIndex
+                                    }
+                                } else if (mode == EmbedPanelMode.LINKS) {
+                                    selectProvider(listSelection.coerceIn(0, (providers.size - 1).coerceAtLeast(0)), closePanel = true)
+                                } else if (mode == EmbedPanelMode.STREAMS) {
+                                    selectStream(listSelection.coerceIn(0, (currentStreams.size - 1).coerceAtLeast(0)), closePanel = true)
+                                }
+                            }
+                            true
+                        }
+                        else -> false
                     }
-                    else -> false
+                } else {
+                    when (event.key) {
+                        Key.DirectionLeft -> {
+                            if (!repeat) stepItem(-1)
+                            true
+                        }
+                        Key.DirectionRight -> {
+                            if (!repeat) stepItem(1)
+                            true
+                        }
+                        Key.DirectionUp -> {
+                            if (!repeat) openPanel()
+                            true
+                        }
+                        Key.DirectionDown -> {
+                            if (!repeat) openPanel()
+                            true
+                        }
+                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                            if (!repeat) {
+                                if (errorMessage != null) {
+                                    triedUrls.clear()
+                                    reloadKey++
+                                } else {
+                                    overlayVisible = !overlayVisible
+                                    overlayTick++
+                                }
+                            }
+                            true
+                        }
+                        else -> false
+                    }
                 }
             }
     ) {
@@ -228,7 +469,7 @@ fun EmbedPlayerScreen(
             )
         }
 
-        if (playbackState is EmbedPlaybackState.Loading && errorMessage == null) {
+        if (errorMessage == null && (session == null || playbackState is EmbedPlaybackState.Loading)) {
             Column(
                 modifier = Modifier.align(Alignment.Center),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -248,10 +489,11 @@ fun EmbedPlayerScreen(
             }
         }
 
-        if (overlayVisible && !pickerVisible && errorMessage == null) {
+        if (overlayVisible && panelMode == EmbedPanelMode.NONE && errorMessage == null) {
             val subtitle = listOfNotNull(
                 item?.subtitle,
-                embed?.let(::serverLabel)
+                currentProvider?.let { liveProviderLabel(providerIndex) },
+                stream?.let(::liveStreamLabel) ?: if (resolvingCurrent) l("A carregar…", "Loading…") else null
             ).filter { it.isNotBlank() }.joinToString(" · ")
             Column(
                 modifier = Modifier
@@ -279,11 +521,7 @@ fun EmbedPlayerScreen(
                     )
                 }
                 AppText(
-                    text = if (embeds.size > 1) {
-                        l("Cima: servidores · Baixo/OK: ecrã · Esq/Dir: outro · Voltar: sair", "Up: servers · Down/OK: screen · Left/Right: next · Back: exit")
-                    } else {
-                        l("Baixo/OK: ecrã · Esq/Dir: outro · Voltar: sair", "Down/OK: screen · Left/Right: next · Back: exit")
-                    },
+                    text = l("Baixo: opções · OK: ecrã · Esq/Dir: outro · Voltar: sair", "Down: options · OK: screen · Left/Right: next · Back: exit"),
                     size = 10.sp,
                     color = MultiFlixColors.TextMuted,
                     maxLines = 1
@@ -321,11 +559,7 @@ fun EmbedPlayerScreen(
                     lineHeight = 18.sp
                 )
                 AppText(
-                    text = if (embeds.size > 1) {
-                        l("OK: tentar de novo · Cima: trocar servidor · Esq/Dir: outro · Voltar: sair", "OK: try again · Up: switch server · Left/Right: next · Back: exit")
-                    } else {
-                        l("OK: tentar de novo · Esq/Dir: outro · Voltar: sair", "OK: try again · Left/Right: next · Back: exit")
-                    },
+                    text = l("OK: tentar de novo · Baixo: opções · Esq/Dir: outro · Voltar: sair", "OK: try again · Down: options · Left/Right: next · Back: exit"),
                     size = 11.sp,
                     color = MultiFlixColors.TextMuted,
                     textAlign = TextAlign.Center,
@@ -334,126 +568,19 @@ fun EmbedPlayerScreen(
             }
         }
 
-        if (pickerVisible) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0xCC05070C)),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    modifier = Modifier
-                        .width(760.dp)
-                        .fillMaxHeight(0.8f)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MultiFlixColors.Surface)
-                        .border(1.dp, MultiFlixColors.Outline, RoundedCornerShape(16.dp))
-                        .padding(horizontal = 20.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        AppText(
-                            text = l("Servidores", "Servers"),
-                            size = 18.sp,
-                            weight = FontWeight.Bold,
-                            maxLines = 1
-                        )
-                        AppText(
-                            text = item?.title ?: l("Ao vivo", "Live"),
-                            size = 12.sp,
-                            color = MultiFlixColors.TextSecondary,
-                            maxLines = 1
-                        )
-                    }
-                    LazyColumn(
-                        state = pickerListState,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(7.dp)
-                    ) {
-                        itemsIndexed(embeds, key = { i, e -> "embed:$i:${e.url}" }) { i, option ->
-                            ServerRow(
-                                embed = option,
-                                selected = i == selectedEmbedIndex,
-                                focusRequester = pickerRequesters[i],
-                                onClick = {
-                                    selectedEmbed = i
-                                    reloadKey++
-                                    pickerVisible = false
-                                    overlayVisible = true
-                                    overlayTick++
-                                }
-                            )
-                        }
-                    }
-                    AppText(
-                        text = l("Cima/Baixo: escolher · OK: abrir · Voltar: fechar", "Up/Down: choose · OK: open · Back: close"),
-                        size = 11.sp,
-                        color = MultiFlixColors.TextMuted,
-                        maxLines = 1
-                    )
-                }
-            }
-        }
+        EmbedOptionsPanel(
+            mode = panelMode,
+            title = item?.title,
+            providers = providers,
+            providerIndex = providerIndex,
+            streams = currentStreams,
+            selectedStreamIndex = selectedStreamIndex,
+            activeRow = panelRow,
+            listSelection = listSelection,
+            resolving = resolvingCurrent,
+            resolveMessage = failedProviders[providerIndex],
+            onSelectProvider = { target -> selectProvider(target, closePanel = true) },
+            onSelectStream = { target -> selectStream(target, closePanel = true) }
+        )
     }
-}
-
-@Composable
-private fun ServerRow(
-    embed: LiveEmbed,
-    selected: Boolean,
-    focusRequester: FocusRequester,
-    onClick: () -> Unit
-) {
-    var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(10.dp)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .focusRequester(focusRequester)
-            .onFocusChanged { focused = it.isFocused }
-            .clip(shape)
-            .background(if (focused) MultiFlixColors.SurfaceHigh else MultiFlixColors.SurfaceHigher.copy(alpha = 0.45f))
-            .border(
-                if (focused) 2.dp else 1.dp,
-                if (focused) MultiFlixColors.Accent else MultiFlixColors.Outline.copy(alpha = 0.7f),
-                shape
-            )
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                role = Role.Button,
-                onClick = onClick
-            )
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            AppText(
-                text = serverLabel(embed),
-                size = 13.sp,
-                weight = FontWeight.SemiBold,
-                maxLines = 1
-            )
-            AppText(
-                text = embed.url.substringAfter("://").substringBefore('/'),
-                size = 10.sp,
-                color = MultiFlixColors.TextMuted,
-                maxLines = 1
-            )
-        }
-        if (selected) {
-            SmallBadge(
-                text = l("Atual", "Current"),
-                background = MultiFlixColors.Accent
-            )
-        }
-    }
-}
-
-private fun serverLabel(embed: LiveEmbed): String {
-    val provider = embed.provider.ifBlank { l("Servidor", "Server") }
-    return if (embed.quality.isNotBlank()) "$provider · ${embed.quality}" else provider
 }
