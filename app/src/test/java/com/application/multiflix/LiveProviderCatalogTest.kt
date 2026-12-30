@@ -111,7 +111,7 @@ class LiveProviderCatalogTest {
     }
 
     @Test
-    fun playerOptionsAreHttpsOnlyDeduplicatedAndKeepOrder() {
+    fun playerOptionsAreHttpsOnlyDeduplicatedAndSkipProtectedHosts() {
         val html = """
             <section>
               <button type="button" data-player-url="https://rdcanais.pro/sportv">▶ Assistir Sportv</button>
@@ -119,17 +119,28 @@ class LiveProviderCatalogTest {
               <button type="button" data-player-url="https://11fbec48f0c5040050899e0fc9278bf7.ebtv2.lat/sportv">Opção 3</button>
               <button type="button" data-player-url="http://insecure.example/sportv">Opção 4</button>
               <button type="button" data-player-url="https://v1.rdembed.online/sportv">Opção 5</button>
+              <button type="button" data-player-url="https://embedzaum.st/espn">Opção 6</button>
             </section>
         """.trimIndent()
         val options = LiveSecondaryCatalog.parsePlayerOptions(html)
         assertEquals(
             listOf(
                 "https://rdcanais.pro/sportv",
-                "https://11fbec48f0c5040050899e0fc9278bf7.ebtv2.lat/sportv",
-                "https://v1.rdembed.online/sportv"
+                "https://embedzaum.st/espn"
             ),
             options.map { it.url }
         )
+    }
+
+    @Test
+    fun supportedPlayerUrlBlocksProtectedHostsOnly() {
+        assertFalse(LiveSecondaryCatalog.isSupportedPlayerUrl("https://11fbec48f0c5040050899e0fc9278bf7.ebtv2.lat/sportv"))
+        assertFalse(LiveSecondaryCatalog.isSupportedPlayerUrl("https://ebtv2.lat/sportv"))
+        assertFalse(LiveSecondaryCatalog.isSupportedPlayerUrl("https://v1.rdembed.online/globosp"))
+        assertTrue(LiveSecondaryCatalog.isSupportedPlayerUrl("https://rdcanais.pro/globosp"))
+        assertTrue(LiveSecondaryCatalog.isSupportedPlayerUrl("https://embedzaum.st/espn4"))
+        assertTrue(LiveSecondaryCatalog.isSupportedPlayerUrl("https://nphd.bar/tv/pt_eleven3"))
+        assertFalse(LiveSecondaryCatalog.isSupportedPlayerUrl("https://ebtv2.lat.evil.example/stream"))
     }
 
     @Test
@@ -174,8 +185,9 @@ class LiveProviderCatalogTest {
         assertEquals(2, merged.providers.size)
         val link2 = merged.providers[1]
         assertEquals(LIVE_PROVIDER_SECONDARY, link2.key)
-        assertEquals(listOf("Eleven 2", "ESPN 3"), link2.playableStreams.map { it.label })
+        assertEquals(listOf("Eleven 2"), link2.playableStreams.map { it.label })
         assertTrue(link2.playableStreams.none { it.url == "https://embedzaum.st/benfica-x-sporting-1" })
+        assertTrue(link2.playableStreams.none { it.url.contains("ebtv2.lat") })
         assertFalse(link2.needsResolve)
         assertTrue(merged.playable)
     }

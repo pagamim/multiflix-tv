@@ -193,7 +193,7 @@ class LiveDirectoryRepository(
             var alternate = 0
             for (option in options) {
                 val url = option.url.trim()
-                if (!url.startsWith("https://", ignoreCase = true)) continue
+                if (!LiveSecondaryCatalog.isSupportedPlayerUrl(url)) continue
                 if (!seenUrls.add(url)) continue
                 alternate += 1
                 val label = if (alternate == 1) feed.label else "${feed.label} · $alternate"

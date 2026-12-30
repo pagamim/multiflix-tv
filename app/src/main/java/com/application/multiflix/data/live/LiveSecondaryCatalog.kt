@@ -305,6 +305,22 @@ class LiveSecondaryCatalog(
         private fun channelsCacheSerializer() = kotlinx.serialization.builtins.ListSerializer(SecondaryChannel.serializer())
         private fun eventsCacheSerializer() = kotlinx.serialization.builtins.ListSerializer(SecondaryEvent.serializer())
 
+        /**
+         * Captcha/ad-gated player hosts that cannot play inside the locked-down WebView
+         * without bypassing their protection. They are never offered as secondary streams.
+         */
+        private val blockedPlayerHosts = listOf("ebtv2.lat", "rdembed.online")
+
+        internal fun isSupportedPlayerUrl(url: String): Boolean {
+            if (!url.startsWith("https://", ignoreCase = true)) return false
+            val host = runCatching { java.net.URI(url).host }.getOrNull()
+                ?.lowercase(Locale.ROOT)
+                ?.trimEnd('.')
+                ?: return false
+            if (host.isBlank()) return false
+            return blockedPlayerHosts.none { blocked -> host == blocked || host.endsWith(".$blocked") }
+        }
+
         internal fun parsePlayerOptions(html: String): List<SecondaryOption> {
             if (html.isBlank()) return emptyList()
             val result = mutableListOf<SecondaryOption>()
@@ -315,7 +331,7 @@ class LiveSecondaryCatalog(
             )
             for (match in buttonRegex.findAll(html)) {
                 val url = cleanUrl(match.groupValues[1])
-                if (!url.startsWith("https://", ignoreCase = true)) continue
+                if (!isSupportedPlayerUrl(url)) continue
                 if (!seenUrls.add(url)) continue
                 val text = stripHtml(match.groupValues[2]).trim()
                 result += SecondaryOption(url = url, buttonLabel = text)
@@ -326,7 +342,7 @@ class LiveSecondaryCatalog(
             )
             for (match in anyRegex.findAll(html)) {
                 val url = cleanUrl(match.groupValues[1])
-                if (!url.startsWith("https://", ignoreCase = true)) continue
+                if (!isSupportedPlayerUrl(url)) continue
                 if (!seenUrls.add(url)) continue
                 result += SecondaryOption(url = url)
             }
@@ -435,7 +451,7 @@ class LiveSecondaryCatalog(
             val labelCounts = mutableMapOf<String, Int>()
             options.forEachIndexed { index, option ->
                 val url = option.url.trim()
-                if (!url.startsWith("https://", ignoreCase = true)) return@forEachIndexed
+                if (!isSupportedPlayerUrl(url)) return@forEachIndexed
                 if (!seenUrls.add(url)) return@forEachIndexed
                 val baseLabel = feedLabelFromUrl(url) ?: "Stream ${index + 1}"
                 val count = (labelCounts[baseLabel] ?: 0) + 1
