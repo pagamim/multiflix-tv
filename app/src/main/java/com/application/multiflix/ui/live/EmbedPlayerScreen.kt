@@ -172,6 +172,7 @@ fun EmbedPlayerScreen(
             .focusRequester(rootFocus)
             .focusable()
             .onPreviewKeyEvent { event ->
+                if (pickerVisible) return@onPreviewKeyEvent false
                 if (event.type != KeyEventType.KeyDown) {
                     return@onPreviewKeyEvent when (event.key) {
                         Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown,
@@ -179,7 +180,6 @@ fun EmbedPlayerScreen(
                         else -> false
                     }
                 }
-                if (pickerVisible) return@onPreviewKeyEvent false
                 val repeat = event.nativeKeyEvent.repeatCount > 0
                 when (event.key) {
                     Key.DirectionLeft -> {
