@@ -67,6 +67,7 @@ import com.application.multiflix.R
 import com.application.multiflix.core.userMessage
 import com.application.multiflix.data.live.EpgProgramme
 import com.application.multiflix.data.live.LiveChannel
+import com.application.multiflix.data.live.LiveEmbedItem
 import com.application.multiflix.data.live.LiveSection
 import com.application.multiflix.domain.model.Collection
 import com.application.multiflix.domain.model.Genre
@@ -85,6 +86,8 @@ import com.application.multiflix.ui.details.DetailsScreen
 import com.application.multiflix.ui.genres.GenresScreen
 import com.application.multiflix.ui.home.HomeScreen
 import com.application.multiflix.ui.home.HomeRowUi
+import com.application.multiflix.ui.live.EmbedPlayerScreen
+import com.application.multiflix.ui.live.LiveDirectoryListScreen
 import com.application.multiflix.ui.live.LiveHubScreen
 import com.application.multiflix.ui.live.LiveListScreen
 import com.application.multiflix.ui.live.LivePlayerScreen
@@ -145,6 +148,10 @@ sealed interface Screen {
         val channels: List<LiveChannel>,
         val startIndex: Int,
         val epg: Map<String, List<EpgProgramme>>
+    ) : Screen
+    data class EmbedPlayer(
+        val items: List<LiveEmbedItem>,
+        val startIndex: Int
     ) : Screen
     data object Settings : Screen
     data class InAppPlayer(val action: PlaybackAction.OpenSourcePage) : Screen
@@ -280,7 +287,7 @@ fun MultiFlixRoot(
 
     val current = stack.last()
     val isFullscreen = current.screen is Screen.InAppPlayer || current.screen is Screen.NativePlayer ||
-        current.screen is Screen.LivePlayer
+        current.screen is Screen.LivePlayer || current.screen is Screen.EmbedPlayer
 
     fun navigate(screen: Screen) {
         val id = nextEntryId
@@ -480,16 +487,30 @@ fun MultiFlixRoot(
                                 Screen.LiveHub -> LiveHubScreen(
                                     onOpenSection = { navigate(Screen.LiveList(it)) }
                                 )
-                                is Screen.LiveList -> LiveListScreen(
-                                    section = screen.section,
-                                    onPlay = { channels, startIndex, epg ->
-                                        navigate(Screen.LivePlayer(channels, startIndex, epg))
-                                    }
-                                )
+                                is Screen.LiveList -> if (screen.section == LiveSection.PORTUGAL) {
+                                    LiveListScreen(
+                                        section = screen.section,
+                                        onPlay = { channels, startIndex, epg ->
+                                            navigate(Screen.LivePlayer(channels, startIndex, epg))
+                                        }
+                                    )
+                                } else {
+                                    LiveDirectoryListScreen(
+                                        section = screen.section,
+                                        onPlay = { items, startIndex ->
+                                            navigate(Screen.EmbedPlayer(items, startIndex))
+                                        }
+                                    )
+                                }
                                 is Screen.LivePlayer -> LivePlayerScreen(
                                     channels = screen.channels,
                                     startIndex = screen.startIndex,
                                     epg = screen.epg,
+                                    onClose = ::pop
+                                )
+                                is Screen.EmbedPlayer -> EmbedPlayerScreen(
+                                    items = screen.items,
+                                    startIndex = screen.startIndex,
                                     onClose = ::pop
                                 )
                                 Screen.Settings -> SettingsScreen()

@@ -6,6 +6,7 @@ import com.application.multiflix.core.database.AppDatabase
 import com.application.multiflix.core.datastore.UserPreferences
 import com.application.multiflix.core.support.SupportRepository
 import com.application.multiflix.playback.IntroDbRepository
+import com.application.multiflix.data.live.LiveDirectoryRepository
 import com.application.multiflix.data.live.LiveRepository
 import com.application.multiflix.data.platform.PlatformCatalogRepository
 import com.application.multiflix.data.platform.PlatformItemResolver
@@ -132,6 +133,12 @@ class AppContainer(context: Context) {
 
     /** Public IPTV playlist and EPG guide for "TV em Directo". */
     val liveRepository = LiveRepository(appContext, httpClient, applicationScope)
+
+    /** Public directory for the Brazil and sports Live TV sections (cached with offline fallback). */
+    val liveDirectoryRepository = LiveDirectoryRepository(
+        dir = File(appContext.filesDir, "live_directory").apply { mkdirs() },
+        httpClient = httpClient
+    )
 
     /** Publishes recently opened titles to the Android TV Watch Next row (best effort). */
     val watchNextPublisher = WatchNextPublisher(appContext)

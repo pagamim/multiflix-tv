@@ -15,7 +15,7 @@ enum class LiveSection {
         get() = when (this) {
             PORTUGAL -> l("Canais de Portugal", "Channels from Portugal")
             BRAZIL -> l("Canais do Brasil", "Channels from Brazil")
-            SPORTS -> l("Jogos de Futebol", "Football matches")
+            SPORTS -> l("Desporto", "Sports")
         }
 }
 

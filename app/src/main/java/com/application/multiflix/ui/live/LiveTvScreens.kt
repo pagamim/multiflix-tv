@@ -124,7 +124,7 @@ fun LiveHubScreen(onOpenSection: (LiveSection) -> Unit) {
             LiveSectionCard(
                 badge = "BR",
                 title = LiveSection.BRAZIL.label,
-                description = l("Canais brasileiros abertos da lista pública: CNN Brasil, TV Brasil, TV Câmara, TV Cultura e outros.", "Brazilian free channels from the public list: CNN Brasil, TV Brasil, TV Câmara, TV Cultura and others."),
+                description = l("Canais brasileiros por categoria, com logótipos e guia de programação (EPG).", "Brazilian channels by category, with logos and a TV guide (EPG)."),
                 onClick = { onOpenSection(LiveSection.BRAZIL) }
             )
         }
@@ -132,13 +132,13 @@ fun LiveHubScreen(onOpenSection: (LiveSection) -> Unit) {
             LiveSectionCard(
                 badge = "FT",
                 title = LiveSection.SPORTS.label,
-                description = l("Canais de desporto e jogos de futebol do guia: beIN Sports Xtra, Canal 11, FIFA+ e mais.", "Sports channels and football matches from the guide: beIN Sports Xtra, Canal 11, FIFA+ and more."),
+                description = l("Jogos de futebol em direto, próximos e terminados, e canais de desporto.", "Live, upcoming and finished football matches, plus sports channels."),
                 onClick = { onOpenSection(LiveSection.SPORTS) }
             )
         }
         item(key = "live-note") {
             AppText(
-                text = l("Fonte: M3UPT (m3upt.com), projeto público de streams oficiais. Canais com DRM/ClearKey ou sem HTTPS aparecem na lista mas não tocam.", "Source: M3UPT (m3upt.com), a public project of official streams. Channels with DRM/ClearKey or without HTTPS appear in the list but do not play."),
+                text = l("Portugal: M3UPT (m3upt.com), projeto público de streams oficiais. Canais com DRM/ClearKey ou sem HTTPS aparecem na lista mas não tocam.", "Portugal: M3UPT (m3upt.com), a public project of official streams. Channels with DRM/ClearKey or without HTTPS appear in the list but do not play."),
                 size = 11.sp,
                 color = MultiFlixColors.TextMuted,
                 lineHeight = 16.sp
