@@ -236,6 +236,27 @@ internal fun nextSeekClick(
         (dir * SEEK_STEP_SECONDS * count)
 }
 
+/** Validates {"mf":"media","playing":<bool>} from the live embed observer; null if unknown. */
+internal fun parseLiveMediaPlaying(raw: String): Boolean? {
+    val obj = runCatching { playerJson.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: return null
+    if ((obj["mf"] as? JsonPrimitive)?.contentOrNull != "media") return null
+    return (obj["playing"] as? JsonPrimitive)?.booleanOrNull
+}
+
+private val USER_AGENT_VERSION_REGEX = Regex("""\s+Version/[0-9.]+""")
+private val USER_AGENT_SPACES_REGEX = Regex("""\s{2,}""")
+
+/**
+ * Removes WebView/app markers (Android "wv" token, "Version/4.0", app suffix) so live embed
+ * pages see a standard Chrome user agent, which lets Cloudflare Turnstile run normally.
+ */
+internal fun browserLikeUserAgent(raw: String): String =
+    raw.replace("; wv", "")
+        .replace(USER_AGENT_VERSION_REGEX, "")
+        .replace("MultiFlixTV/1.0", "")
+        .replace(USER_AGENT_SPACES_REGEX, " ")
+        .trim()
+
 /**
  * Automatic center taps are safe only on provider players that start from their own poster.
  * Providers that present Cloudflare Turnstile are never tapped automatically: the tap must

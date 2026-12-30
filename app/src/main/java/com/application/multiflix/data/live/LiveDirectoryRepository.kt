@@ -65,8 +65,11 @@ class LiveDirectoryRepository(
             }
             val primary = primaryChannels(force)
             val secondary = secondaryTask?.await()
+            val merged = withContext(Dispatchers.Default) {
+                LiveSecondaryCatalog.mergeChannels(primary.data, secondary)
+            }
             LiveDirectoryResult(
-                data = LiveSecondaryCatalog.mergeChannels(primary.data, secondary),
+                data = merged,
                 stale = primary.stale
             )
         }
@@ -125,8 +128,11 @@ class LiveDirectoryRepository(
             }
             val primary = primaryMatches(force)
             val secondary = secondaryTask?.await()
+            val merged = withContext(Dispatchers.Default) {
+                LiveSecondaryCatalog.mergeMatches(primary.data, secondary)
+            }
             LiveDirectoryResult(
-                data = LiveSecondaryCatalog.mergeMatches(primary.data, secondary),
+                data = merged,
                 stale = primary.stale
             )
         }

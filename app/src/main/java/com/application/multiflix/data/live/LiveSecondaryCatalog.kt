@@ -302,6 +302,38 @@ class LiveSecondaryCatalog(
 
         private val eventDateFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
 
+        // Precompiled once: ICU Pattern.compile on Android is expensive and used to run on
+        // every title/merge call (causing main-thread stalls / ANRs when opening Live TV).
+        private val BUTTON_PLAYER_REGEX = Regex(
+            """<button\b[^>]*?\bdata-player-url\s*=\s*["']([^"']+)["'][^>]*>(.*?)</button>""",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+        )
+        private val ANY_PLAYER_REGEX = Regex(
+            """\bdata-player-url\s*=\s*["']([^"']+)["']""",
+            RegexOption.IGNORE_CASE
+        )
+        private val HTML_TAG_REGEX = Regex("""<[^>]*>""")
+        private val WHITESPACE_REGEX = Regex("""\s+""")
+        private val HEX_ENTITY_REGEX = Regex("""&#x([0-9a-fA-F]+);""")
+        private val DEC_ENTITY_REGEX = Regex("""&#([0-9]+);""")
+        private val EVENT_START_REGEX = Regex("""data-event-start\s*=\s*["'](\d{9,})["']""")
+        private val ASSISTIR_PREFIX_REGEX = Regex("""^\s*assistir\s+""", RegexOption.IGNORE_CASE)
+        private val CANAL_PREFIX_REGEX = Regex("""^\s*canal\s+""", RegexOption.IGNORE_CASE)
+        private val TITLE_SUFFIX_REGEX = Regex(
+            """\s+(?:ao vivo|online|grátis|gratis|hd|full hd)\s*$""",
+            RegexOption.IGNORE_CASE
+        )
+        private val COMBINING_MARKS_REGEX = Regex("""\p{InCombiningDiacriticalMarks}+""")
+        private val NON_ALNUM_REGEX = Regex("""[^a-z0-9]+""")
+        private val EVENT_DATE_SUFFIX_REGEX = Regex("""\s+\d{1,2}/\d{1,2}/\d{2,4}\s*$""")
+        private val EVENT_ISO_SUFFIX_REGEX = Regex("""\s+\d{4}-\d{2}-\d{2}\s*$""")
+        private val EVENT_VERSUS_REGEX = Regex("""\s+(?:x|vs|v)\s+""")
+        private val ESPN_SEGMENT_REGEX = Regex("""^espn(\d*)$""")
+        private val ELEVEN_SEGMENT_REGEX = Regex("""^(?:pt_)?eleven(\d+)$""")
+        private val SPORTV_SEGMENT_REGEX = Regex("""^sportv(\d*)$""")
+        private val GLOBO_SEGMENT_REGEX = Regex("""^globo([a-z]{2})$""")
+        private val OPEN_SEGMENT_REGEX = Regex("""^(record|sbt|band)$""")
+
         private fun channelsCacheSerializer() = kotlinx.serialization.builtins.ListSerializer(SecondaryChannel.serializer())
         private fun eventsCacheSerializer() = kotlinx.serialization.builtins.ListSerializer(SecondaryEvent.serializer())
 
@@ -325,22 +357,14 @@ class LiveSecondaryCatalog(
             if (html.isBlank()) return emptyList()
             val result = mutableListOf<SecondaryOption>()
             val seenUrls = mutableSetOf<String>()
-            val buttonRegex = Regex(
-                """<button\b[^>]*?\bdata-player-url\s*=\s*["']([^"']+)["'][^>]*>(.*?)</button>""",
-                setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
-            )
-            for (match in buttonRegex.findAll(html)) {
+            for (match in BUTTON_PLAYER_REGEX.findAll(html)) {
                 val url = cleanUrl(match.groupValues[1])
                 if (!isSupportedPlayerUrl(url)) continue
                 if (!seenUrls.add(url)) continue
                 val text = stripHtml(match.groupValues[2]).trim()
                 result += SecondaryOption(url = url, buttonLabel = text)
             }
-            val anyRegex = Regex(
-                """\bdata-player-url\s*=\s*["']([^"']+)["']""",
-                RegexOption.IGNORE_CASE
-            )
-            for (match in anyRegex.findAll(html)) {
+            for (match in ANY_PLAYER_REGEX.findAll(html)) {
                 val url = cleanUrl(match.groupValues[1])
                 if (!isSupportedPlayerUrl(url)) continue
                 if (!seenUrls.add(url)) continue
@@ -354,8 +378,8 @@ class LiveSecondaryCatalog(
             .trim()
 
         internal fun stripHtml(raw: String): String {
-            val noTags = raw.replace(Regex("""<[^>]*>"""), " ")
-            return decodeHtmlEntities(noTags).replace(Regex("""\s+"""), " ").trim()
+            val noTags = raw.replace(HTML_TAG_REGEX, " ")
+            return decodeHtmlEntities(noTags).replace(WHITESPACE_REGEX, " ").trim()
         }
 
         internal fun decodeHtmlEntities(raw: String): String {
@@ -369,18 +393,17 @@ class LiveSecondaryCatalog(
                 .replace("&nbsp;", " ")
                 .replace("&lt;", "<")
                 .replace("&gt;", ">")
-            out = Regex("""&#x([0-9a-fA-F]+);""").replace(out) { m ->
+            out = HEX_ENTITY_REGEX.replace(out) { m ->
                 m.groupValues[1].toIntOrNull(16)?.let { codePoint -> String(Character.toChars(codePoint)) } ?: m.value
             }
-            out = Regex("""&#([0-9]+);""").replace(out) { m ->
+            out = DEC_ENTITY_REGEX.replace(out) { m ->
                 m.groupValues[1].toIntOrNull()?.let { codePoint -> String(Character.toChars(codePoint)) } ?: m.value
             }
             return out
         }
 
         internal fun parseEventStartMs(html: String, date: String): Long {
-            Regex("""data-event-start\s*=\s*["'](\d{9,})["']""")
-                .find(html)?.groupValues?.getOrNull(1)?.toLongOrNull()?.let { seconds ->
+            EVENT_START_REGEX.find(html)?.groupValues?.getOrNull(1)?.toLongOrNull()?.let { seconds ->
                     return seconds * 1000L
                 }
             val raw = date.trim()
@@ -393,26 +416,25 @@ class LiveSecondaryCatalog(
         /** Human title with the site's wrapper words removed, e.g. "Assistir Globo SP ao vivo online". */
         internal fun secondaryTitle(raw: String): String {
             var text = stripHtml(raw)
-            text = text.replace(Regex("""^\s*assistir\s+""", RegexOption.IGNORE_CASE), "")
-            text = text.replace(Regex("""^\s*canal\s+""", RegexOption.IGNORE_CASE), "")
-            val suffix = Regex("""\s+(?:ao vivo|online|grátis|gratis|hd|full hd)\s*$""", RegexOption.IGNORE_CASE)
+            text = text.replace(ASSISTIR_PREFIX_REGEX, "")
+            text = text.replace(CANAL_PREFIX_REGEX, "")
             while (true) {
-                val cleaned = suffix.replace(text, "")
+                val cleaned = TITLE_SUFFIX_REGEX.replace(text, "")
                 if (cleaned == text) break
                 text = cleaned
             }
-            return text.replace(Regex("""\s+"""), " ").trim().trim('-', '–', '—', '|').trim()
+            return text.replace(WHITESPACE_REGEX, " ").trim().trim('-', '–', '—', '|').trim()
         }
 
         internal fun normalizeLiveName(raw: String): String {
             val decomposed = Normalizer.normalize(raw, Normalizer.Form.NFD)
-            val noAccents = decomposed.replace(Regex("""\p{InCombiningDiacriticalMarks}+"""), "")
+            val noAccents = decomposed.replace(COMBINING_MARKS_REGEX, "")
             return noAccents
                 .lowercase(Locale.ROOT)
                 .replace('&', ' ')
-                .replace(Regex("""[^a-z0-9]+"""), " ")
+                .replace(NON_ALNUM_REGEX, " ")
                 .trim()
-                .replace(Regex("""\s+"""), " ")
+                .replace(WHITESPACE_REGEX, " ")
         }
 
         private val regionTokens: Set<String> = setOf(
@@ -437,11 +459,11 @@ class LiveSecondaryCatalog(
 
         internal fun eventMatchKey(rawTitle: String): String {
             var text = stripHtml(rawTitle)
-            text = text.replace(Regex("""\s+\d{1,2}/\d{1,2}/\d{2,4}\s*$"""), "")
-            text = text.replace(Regex("""\s+\d{4}-\d{2}-\d{2}\s*$"""), "")
+            text = text.replace(EVENT_DATE_SUFFIX_REGEX, "")
+            text = text.replace(EVENT_ISO_SUFFIX_REGEX, "")
             text = secondaryTitle(text)
             val normalized = normalizeLiveName(text)
-            val parts = normalized.split(Regex("""\s+(?:x|vs|v)\s+""")).filter { it.isNotBlank() }
+            val parts = normalized.split(EVENT_VERSUS_REGEX).filter { it.isNotBlank() }
             return if (parts.size == 2) parts.sorted().joinToString("|") else normalized
         }
 
@@ -466,24 +488,45 @@ class LiveSecondaryCatalog(
             val path = runCatching { java.net.URI(url).path }.getOrNull().orEmpty()
             val segment = path.trim('/').substringAfterLast('/').lowercase(Locale.ROOT)
             if (segment.isEmpty() || '-' in segment) return null
-            Regex("""^espn(\d*)$""").matchEntire(segment)?.let { m ->
+            ESPN_SEGMENT_REGEX.matchEntire(segment)?.let { m ->
                 val n = m.groupValues[1]
                 return if (n.isEmpty()) "ESPN" else "ESPN $n"
             }
-            Regex("""^(?:pt_)?eleven(\d+)$""").matchEntire(segment)?.let { m ->
+            ELEVEN_SEGMENT_REGEX.matchEntire(segment)?.let { m ->
                 return "Eleven ${m.groupValues[1]}"
             }
-            Regex("""^sportv(\d*)$""").matchEntire(segment)?.let { m ->
+            SPORTV_SEGMENT_REGEX.matchEntire(segment)?.let { m ->
                 val n = m.groupValues[1]
                 return if (n.isEmpty()) "Sportv" else "Sportv $n"
             }
-            Regex("""^globo([a-z]{2})$""").matchEntire(segment)?.let { m ->
+            GLOBO_SEGMENT_REGEX.matchEntire(segment)?.let { m ->
                 return "Globo ${m.groupValues[1].uppercase(Locale.ROOT)}"
             }
-            Regex("""^(record|sbt|band)$""").matchEntire(segment)?.let { m ->
+            OPEN_SEGMENT_REGEX.matchEntire(segment)?.let { m ->
                 return m.groupValues[1].replaceFirstChar { it.uppercase(Locale.ROOT) }
             }
             return null
+        }
+
+        private data class SecondaryCandidate(
+            val sc: SecondaryChannel,
+            val display: String,
+            val normalized: String,
+            val regionalBaseKeys: List<String>
+        )
+
+        private fun regionalBaseKeys(normalized: String): List<String> {
+            val tokens = normalized.split(' ').filter { it.isNotEmpty() }
+            if (tokens.size < 2) return emptyList()
+            val keys = mutableListOf<String>()
+            for (split in 1 until tokens.size) {
+                val suffix = tokens.subList(split, tokens.size).joinToString(" ")
+                val isRegion = suffix in regionTokens || suffix.split(' ').all { it in regionTokens }
+                if (isRegion) {
+                    keys += tokens.subList(0, split).joinToString(" ")
+                }
+            }
+            return keys
         }
 
         internal fun mergeChannels(
@@ -494,22 +537,28 @@ class LiveSecondaryCatalog(
             val candidates = secondaryChannels.mapNotNull { sc ->
                 val display = secondaryTitle(sc.title)
                 if (display.isBlank()) return@mapNotNull null
-                sc to display
+                val normalized = normalizeLiveName(display)
+                if (normalized.isEmpty()) return@mapNotNull null
+                SecondaryCandidate(sc, display, normalized, regionalBaseKeys(normalized))
             }
             if (candidates.isEmpty()) return channels
+            val exactByNormalized = candidates.groupBy { it.normalized }
+            val regionalByBase = HashMap<String, MutableList<SecondaryCandidate>>()
+            for (candidate in candidates) {
+                for (baseKey in candidate.regionalBaseKeys) {
+                    regionalByBase.getOrPut(baseKey) { mutableListOf() } += candidate
+                }
+            }
             return channels.map { channel ->
-                val exact = candidates.filter { (_, display) ->
-                    normalizeLiveName(display) == normalizeLiveName(channel.name)
-                }
-                val regional = candidates.filter { (_, display) ->
-                    matchesRegionalChild(channel.name, display)
-                }
+                val normalizedName = normalizeLiveName(channel.name)
+                val exact = exactByNormalized[normalizedName].orEmpty()
+                val regional = regionalByBase[normalizedName].orEmpty()
                 val feeds = (exact + regional)
-                    .distinctBy { (sc, _) -> sc.id }
-                    .mapNotNull { (sc, display) ->
-                        val url = sc.pageUrl.trim()
+                    .distinctBy { it.sc.id }
+                    .mapNotNull { candidate ->
+                        val url = candidate.sc.pageUrl.trim()
                         if (!url.startsWith("https://", ignoreCase = true)) null
-                        else LiveFeedRef(label = display, url = url)
+                        else LiveFeedRef(label = candidate.display, url = url)
                     }
                     .sortedWith(compareBy<LiveFeedRef> { it.label.equals(channel.name, ignoreCase = true).not() }.thenBy { it.label.lowercase(Locale.ROOT) })
                 if (feeds.isEmpty()) return@map channel

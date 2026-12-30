@@ -5,7 +5,9 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
+import android.util.Log
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
@@ -19,6 +21,9 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.WebMessageCompat
+import androidx.webkit.WebViewCompat
 import com.application.multiflix.i18n.l
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -44,6 +49,12 @@ class EmbedPlayerSession(
 
     private val _state = MutableStateFlow<EmbedPlaybackState>(EmbedPlaybackState.Loading)
     val state: StateFlow<EmbedPlaybackState> = _state.asStateFlow()
+
+    private val _playing = MutableStateFlow(false)
+    val playing: StateFlow<Boolean> = _playing.asStateFlow()
+
+    private val _challenge = MutableStateFlow(false)
+    val challenge: StateFlow<Boolean> = _challenge.asStateFlow()
 
     private val allowedMainHosts: Set<String> = buildSet {
         val host = runCatching { Uri.parse(embedUrl).host }.getOrNull()?.lowercase()
@@ -86,7 +97,7 @@ class EmbedPlayerSession(
                 setSupportZoom(false)
                 builtInZoomControls = false
                 displayZoomControls = false
-                userAgentString = userAgentString + " MultiFlixTV/1.0"
+                userAgentString = browserLikeUserAgent(userAgentString)
             }
             isFocusable = false
             isFocusableInTouchMode = false
@@ -126,6 +137,18 @@ class EmbedPlayerSession(
                 }
             }
             webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): WebResourceResponse? {
+                    val uri = request?.url
+                    if (uri != null && isCloudflareChallengeUrl(uri.host, uri.path) && !_challenge.value) {
+                        Log.d(TAG, "challenge host detected host=${uri.host}")
+                        _challenge.value = true
+                    }
+                    return null
+                }
+
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val uri = request?.url ?: return true
                     val scheme = uri.scheme?.lowercase()
@@ -138,6 +161,7 @@ class EmbedPlayerSession(
 
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                     if (!destroyed) _state.value = EmbedPlaybackState.Loading
+                    _playing.value = false
                     clearPageFocus()
                 }
 
@@ -182,6 +206,39 @@ class EmbedPlayerSession(
                 }
             }
         }
+        runCatching {
+            CookieManager.getInstance().setAcceptCookie(true)
+            CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
+        }
+        runCatching {
+            WebViewCompat.addWebMessageListener(
+                webView,
+                MEDIA_BRIDGE_NAME,
+                setOf("*"),
+                object : WebViewCompat.WebMessageListener {
+                    override fun onPostMessage(
+                        view: WebView,
+                        message: WebMessageCompat,
+                        sourceOrigin: Uri,
+                        isMainFrame: Boolean,
+                        reply: JavaScriptReplyProxy
+                    ) {
+                        if (sourceOrigin.scheme?.lowercase() != "https") return
+                        val data = message.data ?: return
+                        val playing = parseLiveMediaPlaying(data) ?: return
+                        _playing.value = playing
+                    }
+                }
+            )
+        }.onFailure { Log.d(TAG, "live media bridge unavailable: ${it.message}") }
+        runCatching {
+            WebViewCompat.addDocumentStartJavaScript(webView, LIVE_MEDIA_SCRIPT, setOf("*"))
+        }.onFailure { Log.d(TAG, "live media script unavailable: ${it.message}") }
+        // Challenge-only helper: Turnstile checkbox confirmation and the interstitial's own
+        // "proceed" button. It never runs on ordinary pages and never reads or forges tokens.
+        runCatching {
+            WebViewCompat.addDocumentStartJavaScript(webView, CHALLENGE_SCRIPT, setOf("*"))
+        }.onFailure { Log.d(TAG, "challenge script unavailable: ${it.message}") }
         clearPageFocus()
         if (embedUrl.startsWith("https://", ignoreCase = true)) {
             webView.loadUrl(embedUrl)
@@ -192,6 +249,8 @@ class EmbedPlayerSession(
 
     fun reload() {
         if (destroyed || !embedUrl.startsWith("https://", ignoreCase = true)) return
+        _playing.value = false
+        _challenge.value = false
         _state.value = EmbedPlaybackState.Loading
         webView.loadUrl(embedUrl)
     }
@@ -224,5 +283,133 @@ class EmbedPlayerSession(
         runCatching { webView.removeAllViews() }
         runCatching { webView.destroy() }
         runCatching { container.removeAllViews() }
+    }
+
+    companion object {
+        private const val TAG = "MFVLiveEmbed"
+        private const val MEDIA_BRIDGE_NAME = "MultiFlixLiveMedia"
+
+        /**
+         * Passive live-video observer injected into every frame. It reports only the play state
+         * of the largest <video> (live HLS has an infinite/NaN duration, so it is not filtered
+         * by the on-demand observer's 90 s rule).
+         */
+        private val LIVE_MEDIA_SCRIPT = """
+            (function () {
+              'use strict';
+              if (window.__mfLiveMediaHooked) return;
+              window.__mfLiveMediaHooked = true;
+              var last = null;
+              var lastAt = 0;
+              function bridge() {
+                var b = window.MultiFlixLiveMedia;
+                return (b && typeof b.postMessage === 'function') ? b : null;
+              }
+              function post(playing, video) {
+                var now = Date.now();
+                if (last === playing && now - lastAt < 900) return;
+                last = playing;
+                lastAt = now;
+                try {
+                  var b = bridge();
+                  if (!b) return;
+                  b.postMessage(JSON.stringify({
+                    mf: 'media',
+                    playing: playing,
+                    ct: (video && typeof video.currentTime === 'number') ? video.currentTime : 0
+                  }));
+                } catch (e) {}
+              }
+              function pickVideo() {
+                var list = document.querySelectorAll('video');
+                var best = null;
+                var bestArea = -1;
+                for (var i = 0; i < list.length; i++) {
+                  var v = list[i];
+                  var area = (v.clientWidth || 0) * (v.clientHeight || 0);
+                  if (area > bestArea) { best = v; bestArea = area; }
+                }
+                return best || (list.length ? list[0] : null);
+              }
+              function check() {
+                var v = pickVideo();
+                if (!v) return;
+                var playing = !v.paused && !v.ended && (v.currentTime > 0 || v.readyState >= 2);
+                post(playing, v);
+              }
+              try {
+                ['playing', 'play', 'timeupdate', 'pause', 'ended', 'waiting', 'loadeddata'].forEach(function (ev) {
+                  document.addEventListener(ev, function (e) {
+                    var v = e && e.target;
+                    if (v && String(v.tagName).toUpperCase() === 'VIDEO') check();
+                  }, true);
+                });
+              } catch (e) {}
+              setInterval(check, 700);
+              check();
+            })();
+        """.trimIndent()
+
+        /**
+         * Challenge-only confirmation helper. It runs only on Cloudflare Turnstile frames or
+         * challenge interstitial pages, clicks the standard confirmation checkbox once, and
+         * clicks the interstitial's own proceed button once the challenge enables it.
+         */
+        private val CHALLENGE_SCRIPT = """
+            (function () {
+              'use strict';
+              if (window.__mfChallengeHooked) return;
+              window.__mfChallengeHooked = true;
+              var host = String(location.hostname || '').toLowerCase();
+              var cfSuffix = '.challenges.cloudflare.com';
+              var cfFrame = host === 'challenges.cloudflare.com' ||
+                (host.length > cfSuffix.length && host.slice(-cfSuffix.length) === cfSuffix);
+              function isChallengePage() {
+                try {
+                  if (cfFrame) return true;
+                  if (document.getElementById('bypass-button')) return true;
+                  if (String(location.pathname || '').indexOf('/cdn-cgi/challenge') === 0) return true;
+                  var scripts = document.querySelectorAll('script[src]');
+                  for (var i = 0; i < scripts.length; i++) {
+                    if (String(scripts[i].src).indexOf('challenges.cloudflare.com/turnstile') >= 0) return true;
+                  }
+                } catch (e) {}
+                return false;
+              }
+              if (!isChallengePage()) return;
+              var clicked = false;
+              function confirmChallenge() {
+                try {
+                  var proceed = document.getElementById('bypass-button');
+                  if (proceed && !proceed.disabled) {
+                    proceed.click();
+                    return;
+                  }
+                  if (clicked) return;
+                  var box = document.querySelector('input[type="checkbox"], [role="checkbox"]');
+                  if (!box) return;
+                  clicked = true;
+                  var r = box.getBoundingClientRect();
+                  var x = r.left + r.width / 2;
+                  var y = r.top + r.height / 2;
+                  try { box.click(); } catch (e) {}
+                  try {
+                    ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(function (t) {
+                      box.dispatchEvent(new MouseEvent(t, {
+                        bubbles: true, cancelable: true, view: window, clientX: x, clientY: y
+                      }));
+                    });
+                  } catch (e) {}
+                } catch (e) {}
+              }
+              var tries = 0;
+              var timer = setInterval(function () {
+                tries++;
+                confirmChallenge();
+                if (tries > 150) clearInterval(timer);
+              }, 700);
+              confirmChallenge();
+            })();
+        """.trimIndent()
     }
 }

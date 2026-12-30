@@ -1,5 +1,8 @@
 package com.application.multiflix.ui.live
 
+import android.os.SystemClock
+import android.util.Log
+import android.view.MotionEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -47,6 +50,7 @@ import com.application.multiflix.data.live.LiveStream
 import com.application.multiflix.i18n.l
 import com.application.multiflix.playback.EmbedPlaybackState
 import com.application.multiflix.playback.EmbedPlayerSession
+import com.application.multiflix.playback.allowsAutoStartTap
 import com.application.multiflix.ui.LocalAppContainer
 import com.application.multiflix.ui.components.AppText
 import com.application.multiflix.ui.components.SmallBadge
@@ -56,6 +60,24 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 
 private const val MAX_FAILOVER_PROBE = 20
+// Live embed auto-start (same timing as the movie/series auto-start path).
+private const val LIVE_EMBED_AUTO_START_DELAY_MS = 2_500L
+private const val LIVE_EMBED_AUTO_START_RETRY_MS = 4_000L
+private const val LIVE_EMBED_AUTO_START_TAP_MS = 70L
+private const val LIVE_EMBED_AUTO_START_TAPS = 2
+private const val LIVE_EMBED_TAG = "MFVLiveEmbed"
+
+private fun sendEmbedTouch(
+    session: EmbedPlayerSession,
+    action: Int,
+    x: Float,
+    y: Float,
+    downTime: Long
+) {
+    val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x, y, 0)
+    runCatching { session.webView.dispatchTouchEvent(event) }
+    event.recycle()
+}
 
 private fun initialProviderIndex(providers: List<LiveProvider>): Int {
     val eager = providers.indexOfFirst { it.playableStreams.isNotEmpty() }
@@ -116,8 +138,11 @@ fun EmbedPlayerScreen(
             EmbedPlaybackState.Error(l("Sem servidor HTTPS disponível.", "No HTTPS server available."))
         )
     }
+    val fallbackPlaying = remember(session) { MutableStateFlow(false) }
     val stateFlow = session?.state ?: fallbackState
+    val playingFlow = session?.playing ?: fallbackPlaying
     val playbackState by stateFlow.collectAsState()
+    val playing by playingFlow.collectAsState()
 
     var timedOut by remember(session, reloadKey) { mutableStateOf(false) }
     LaunchedEffect(session, playbackState, reloadKey) {
@@ -176,6 +201,45 @@ fun EmbedPlayerScreen(
 
     LaunchedEffect(session) {
         stream?.url?.let { triedUrls.add(it) }
+    }
+
+    // Live embed auto-start parity with movies/series: the provider player mounts paused on
+    // its poster. Once the page is ready and the passive media observer has not reported the
+    // main video playing, tap the center once or twice. Turnstile/cloudflare embed hosts are
+    // never tapped automatically.
+    LaunchedEffect(
+        session, playbackState, playing, stream?.url, index, providerIndex,
+        selectedStreamIndex, panelMode
+    ) {
+        if (session == null) return@LaunchedEffect
+        if (playbackState !is EmbedPlaybackState.Ready || playing) return@LaunchedEffect
+        if (panelMode != EmbedPanelMode.NONE) return@LaunchedEffect
+        val url = stream?.url ?: return@LaunchedEffect
+        if (!allowsAutoStartTap(url)) return@LaunchedEffect
+        delay(LIVE_EMBED_AUTO_START_DELAY_MS)
+        for (attempt in 1..LIVE_EMBED_AUTO_START_TAPS) {
+            if (playing || panelMode != EmbedPanelMode.NONE) break
+            val width = session.container.width
+            val height = session.container.height
+            if (width <= 0 || height <= 0) break
+            val centerX = width * 0.5f
+            val centerY = height * 0.5f
+            Log.d(LIVE_EMBED_TAG, "auto-start tap attempt=$attempt")
+            val downTime = SystemClock.uptimeMillis()
+            sendEmbedTouch(session, MotionEvent.ACTION_DOWN, centerX, centerY, downTime)
+            try {
+                delay(LIVE_EMBED_AUTO_START_TAP_MS)
+            } finally {
+                runCatching {
+                    sendEmbedTouch(session, MotionEvent.ACTION_UP, centerX, centerY, downTime)
+                }
+                session.clearPageFocus()
+                runCatching { rootFocus.requestFocus() }
+            }
+            if (attempt < LIVE_EMBED_AUTO_START_TAPS && !playing) {
+                delay(LIVE_EMBED_AUTO_START_RETRY_MS)
+            }
+        }
     }
 
     fun selectProvider(target: Int, closePanel: Boolean) {
