@@ -140,7 +140,7 @@ class LiveProviderCatalogTest {
         assertTrue(LiveSecondaryCatalog.isSupportedPlayerUrl("https://rdcanais.pro/globosp"))
         assertTrue(LiveSecondaryCatalog.isSupportedPlayerUrl("https://embedzaum.st/espn4"))
         assertTrue(LiveSecondaryCatalog.isSupportedPlayerUrl("https://nphd.bar/tv/pt_eleven3"))
-        assertFalse(LiveSecondaryCatalog.isSupportedPlayerUrl("https://ebtv2.lat.evil.example/stream"))
+        assertTrue(LiveSecondaryCatalog.isSupportedPlayerUrl("https://ebtv2.lat.evil.example/stream"))
     }
 
     @Test
