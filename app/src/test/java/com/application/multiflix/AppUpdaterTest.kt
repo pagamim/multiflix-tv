@@ -1,5 +1,8 @@
 package com.application.multiflix
 
+import com.application.multiflix.update.AppUpdater
+import com.application.multiflix.update.defaultReleasesApiUrl
+import com.application.multiflix.update.parseLatestDevRelease
 import com.application.multiflix.update.parseLatestRelease
 import com.application.multiflix.update.parseReleaseNotes
 import org.junit.Assert.assertEquals
@@ -103,5 +106,96 @@ class AppUpdaterTest {
                 """{"tag_name":"v1.2.7","prerelease":true,"assets":[{"name":"multiflix-tv.apk","browser_download_url":"https://example.com/multiflix-tv.apk"}]}"""
             )
         )
+    }
+
+    @Test
+    fun devReleaseListPicksNewestPrereleaseAndIgnoresProduction() {
+        val raw = """
+            [
+              {
+                "tag_name": "dev-100099",
+                "name": "MultiFlix Dev 1.3.0-dev.99",
+                "draft": false,
+                "prerelease": false,
+                "assets": [
+                  {"name": "multiflix-dev.apk", "browser_download_url": "https://github.com/pagamim/multiflix-tv/releases/download/dev-100099/multiflix-dev.apk", "size": 5000000}
+                ]
+              },
+              {
+                "tag_name": "dev-100047",
+                "name": "MultiFlix Dev 1.3.0-dev.47",
+                "draft": false,
+                "prerelease": true,
+                "body": "- Dev build 1.3.0-dev.47 (100047) from branch dev.\n- APK assinado da versão dev 1.3.0-dev.47 (versionCode 100047). SHA-256: abc.",
+                "assets": [
+                  {"name": "multiflix-dev.apk", "browser_download_url": "https://github.com/pagamim/multiflix-tv/releases/download/dev-100047/multiflix-dev.apk", "size": 5000000, "digest": "sha256:CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC"}
+                ]
+              },
+              {
+                "tag_name": "dev-100046",
+                "name": "MultiFlix Dev 1.3.0-dev.46",
+                "draft": false,
+                "prerelease": true,
+                "assets": [
+                  {"name": "multiflix-dev.apk", "browser_download_url": "https://github.com/pagamim/multiflix-tv/releases/download/dev-100046/multiflix-dev.apk", "size": 4990000}
+                ]
+              },
+              {
+                "tag_name": "v1.2.10",
+                "name": "MultiFlix 1.2.10",
+                "draft": false,
+                "prerelease": false,
+                "assets": [
+                  {"name": "multiflix-tv.apk", "browser_download_url": "https://github.com/pagamim/multiflix-tv/releases/download/v1.2.10/multiflix-tv.apk", "size": 4147820}
+                ]
+              }
+            ]
+        """.trimIndent()
+        val release = parseLatestDevRelease(raw)
+        assertEquals(100047, release?.versionCode)
+        assertEquals("1.3.0-dev.47", release?.versionName)
+        assertEquals(
+            "https://github.com/pagamim/multiflix-tv/releases/download/dev-100047/multiflix-dev.apk",
+            release?.apkUrl
+        )
+        assertEquals("c".repeat(64), release?.sha256)
+        assertEquals(5_000_000L, release?.apkSize)
+        assertEquals(listOf("Dev build 1.3.0-dev.47 (100047) from branch dev."), release?.notes?.map { it.en })
+    }
+
+    @Test
+    fun devReleaseRequiresPrereleaseTagAndFixedDevAsset() {
+        val draftOnly = """
+            [{"tag_name":"dev-100047","name":"MultiFlix Dev 1.3.0-dev.47","draft":true,"prerelease":true,
+              "assets":[{"name":"multiflix-dev.apk","browser_download_url":"https://example.com/multiflix-dev.apk"}]}]
+        """.trimIndent()
+        assertNull(parseLatestDevRelease(draftOnly))
+
+        val wrongAsset = """
+            [{"tag_name":"dev-100047","name":"MultiFlix Dev 1.3.0-dev.47","prerelease":true,
+              "assets":[{"name":"multiflix-tv.apk","browser_download_url":"https://example.com/multiflix-tv.apk"}]}]
+        """.trimIndent()
+        assertNull(parseLatestDevRelease(wrongAsset))
+
+        val httpAsset = """
+            [{"tag_name":"dev-100047","name":"MultiFlix Dev 1.3.0-dev.47","prerelease":true,
+              "assets":[{"name":"multiflix-dev.apk","browser_download_url":"http://example.com/multiflix-dev.apk"}]}]
+        """.trimIndent()
+        assertNull(parseLatestDevRelease(httpAsset))
+
+        val productionOnly = """
+            [{"tag_name":"v1.2.10","name":"MultiFlix 1.2.10","prerelease":false,
+              "assets":[{"name":"multiflix-dev.apk","browser_download_url":"https://example.com/multiflix-dev.apk"}]}]
+        """.trimIndent()
+        assertNull(parseLatestDevRelease(productionOnly))
+        assertNull(parseLatestDevRelease("not json"))
+    }
+
+    @Test
+    fun devAndProductionUpdatersUseSeparateReleaseEndpoints() {
+        assertEquals(AppUpdater.RELEASES_API_URL, defaultReleasesApiUrl(false))
+        assertEquals(AppUpdater.DEV_RELEASES_API_URL, defaultReleasesApiUrl(true))
+        assertTrue(AppUpdater.RELEASES_API_URL.endsWith("/releases/latest"))
+        assertTrue(AppUpdater.DEV_RELEASES_API_URL.contains("/releases?per_page="))
     }
 }

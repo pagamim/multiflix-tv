@@ -70,6 +70,8 @@ private val releaseJson = Json { ignoreUnknownKeys = true; isLenient = true }
 private val apkAssetRegex = Regex("""multiflix-tv-(\d+)\.apk""")
 private val fixedApkAssetName = "multiflix-tv.apk"
 private val releaseTagRegex = Regex("""^[vV](\d+)\.(\d+)\.(\d+)(?:[-+].*)?$""")
+private val devReleaseTagRegex = Regex("""^dev-(\d+)$""")
+private const val devApkAssetName = "multiflix-dev.apk"
 
 /** Version code of a release tag like v1.2.7 (same rule as the CI workflow). */
 internal fun versionCodeFromTag(tag: String): Int? {
@@ -98,12 +100,7 @@ internal fun parseLatestRelease(raw: String): ReleaseInfo? {
     }.maxByOrNull { it.first } ?: return null
     val (code, apk) = best
     if (!apk.browser_download_url.startsWith("https://", ignoreCase = true)) return null
-    val sha = apk.digest
-        ?.trim()
-        ?.lowercase(Locale.ROOT)
-        ?.takeIf { it.startsWith("sha256:") }
-        ?.removePrefix("sha256:")
-        ?.takeIf { it.length == 64 && it.all { ch -> ch in '0'..'9' || ch in 'a'..'f' } }
+    val sha = assetSha256(apk)
     val versionName = release.tag_name.trim().removePrefix("v").removePrefix("V")
         .ifBlank { release.name.trim() }
         .ifBlank { code.toString() }
@@ -115,6 +112,47 @@ internal fun parseLatestRelease(raw: String): ReleaseInfo? {
         sha256 = sha,
         notes = parseReleaseNotes(release.body)
     )
+}
+
+private fun assetSha256(asset: ReleaseAsset): String? = asset.digest
+    ?.trim()
+    ?.lowercase(Locale.ROOT)
+    ?.takeIf { it.startsWith("sha256:") }
+    ?.removePrefix("sha256:")
+    ?.takeIf { it.length == 64 && it.all { ch -> ch in '0'..'9' || ch in 'a'..'f' } }
+
+/**
+ * Reads the newest dev build from the prerelease channel. Dev builds are published as
+ * prereleases tagged dev-<versionCode> with a fixed multiflix-dev.apk asset, so they never
+ * replace the production release returned by releases/latest.
+ */
+internal fun parseLatestDevRelease(raw: String): ReleaseInfo? {
+    val releases = runCatching { releaseJson.decodeFromString<List<GitHubRelease>>(raw) }.getOrNull()
+        ?: return null
+    return releases.mapNotNull { release ->
+        if (release.draft || !release.prerelease) return@mapNotNull null
+        val tag = release.tag_name.trim()
+        val code = devReleaseTagRegex.matchEntire(tag)?.groupValues?.get(1)?.toIntOrNull()
+            ?: return@mapNotNull null
+        if (code <= 0) return@mapNotNull null
+        val apk = release.assets.firstOrNull { it.name == devApkAssetName }
+            ?: return@mapNotNull null
+        if (!apk.browser_download_url.startsWith("https://", ignoreCase = true)) {
+            return@mapNotNull null
+        }
+        val versionName = release.name.trim()
+            .removePrefix("MultiFlix Dev ")
+            .trim()
+            .ifBlank { tag.removePrefix("dev-") }
+        ReleaseInfo(
+            versionCode = code,
+            versionName = versionName,
+            apkUrl = apk.browser_download_url,
+            apkSize = apk.size,
+            sha256 = assetSha256(apk),
+            notes = parseReleaseNotes(release.body)
+        )
+    }.maxByOrNull { it.versionCode }
 }
 
 private val markdownLinkRegex = Regex("""\[([^\]]+)]\(([^)]+)\)""")
@@ -164,10 +202,15 @@ internal fun parseReleaseNotes(body: String): List<ChangelogItem> {
     return if (fallback.isEmpty()) emptyList() else listOf(ChangelogItem(fallback, fallback))
 }
 
+internal fun defaultReleasesApiUrl(devBuild: Boolean): String =
+    if (devBuild) AppUpdater.DEV_RELEASES_API_URL else AppUpdater.RELEASES_API_URL
+
 /**
- * In-app update from the public GitHub releases page (pagamim/multiflix-tv). Checks the latest
- * release, downloads the signed APK, verifies its SHA-256 when present, and opens the Android
- * installer confirmation. Android never installs an update without the user's confirmation.
+ * In-app update from the public GitHub releases page (pagamim/multiflix-tv). Production builds
+ * check the latest release; dev builds check prereleases tagged dev-<versionCode> so the two
+ * channels never mix. Downloads the signed APK, verifies its SHA-256 when present, and opens
+ * the Android installer confirmation. Android never installs an update without the user's
+ * confirmation.
  */
 class AppUpdater(
     private val context: Context,
@@ -175,7 +218,8 @@ class AppUpdater(
     private val scope: CoroutineScope,
     private val currentVersionCode: Int = BuildConfig.VERSION_CODE,
     private val currentVersionName: String = BuildConfig.VERSION_NAME,
-    private val apiUrl: String = RELEASES_API_URL
+    private val devBuild: Boolean = BuildConfig.DEV_BUILD,
+    private val apiUrl: String = defaultReleasesApiUrl(devBuild)
 ) {
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val state: StateFlow<UpdateState> = _state.asStateFlow()
@@ -218,7 +262,8 @@ class AppUpdater(
         httpClient.newCall(request).execute().use { response ->
             if (response.code == 404) return@withContext null
             if (!response.isSuccessful) error("HTTP ${response.code}")
-            parseLatestRelease(response.body?.string().orEmpty())
+            val body = response.body?.string().orEmpty()
+            if (devBuild) parseLatestDevRelease(body) else parseLatestRelease(body)
         }
     }
 
@@ -385,5 +430,6 @@ class AppUpdater(
     companion object {
         private const val TAG = "AppUpdater"
         const val RELEASES_API_URL = "https://api.github.com/repos/pagamim/multiflix-tv/releases/latest"
+        const val DEV_RELEASES_API_URL = "https://api.github.com/repos/pagamim/multiflix-tv/releases?per_page=100"
     }
 }
