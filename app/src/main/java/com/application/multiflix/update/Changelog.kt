@@ -20,6 +20,16 @@ data class ReleaseNote(
 object AppChangelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 10213,
+            versionName = "1.2.13",
+            items = listOf(
+                ChangelogItem(
+                    "No ecrã inicial, o slideshow mostra a imagem completa de cada destaque, sem cortes, sobre um fundo desfocado da mesma imagem.",
+                    "On Home, the slideshow shows the complete artwork for each highlight, uncropped, over a blurred copy of the same image."
+                )
+            )
+        ),
+        ReleaseNote(
             versionCode = 10212,
             versionName = "1.2.12",
             items = listOf(

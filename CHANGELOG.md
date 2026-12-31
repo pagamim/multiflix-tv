@@ -3,6 +3,13 @@
 All notable changes to MultiFlix TV are listed here. The app shows the same notes in a
 small "Novidades" / "What's new" popup once after each update.
 
+## v1.2.13 — 2026-12-31
+
+### Fixed
+- Home hero slideshow now shows the complete artwork for each title without zooming or cropping.
+  The side areas are filled with a blurred, dimmed copy of the same artwork, so the whole image
+  stays readable and the hero still fills the screen.
+
 ## v1.2.12 — 2026-12-31
 
 ### Added

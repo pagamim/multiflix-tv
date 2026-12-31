@@ -16,6 +16,11 @@ play in the app's native player (Media3 ExoPlayer); channels that the source
 serves only as an external player page open that page's player inside the same
 app screen, with the rest of the page hidden and native overlay controls.
 
+## v1.2.13 — Full hero artwork over blurred ambient backdrop (2026-12-31)
+
+- Home hero slideshow now shows the complete artwork for each highlight without zooming or cropping. The side areas are filled with a blurred, dimmed copy of the same artwork, keeping the full image readable while filling the screen.
+- Release: https://github.com/pagamim/multiflix-tv/releases/tag/v1.2.13
+
 ## v1.2.12 — Live TV “TV em Directo” refresh and Home hero fixes (2026-12-31)
 
 - Live TV hub refreshed: Portugal and Brazil flags, soccer-ball Sports icon, Brazil categories with channel logos, EPG and offline cache fallback, plus an always-refreshed Desporto list of matches and sports channels with best-link ranking.
