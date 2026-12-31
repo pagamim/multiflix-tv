@@ -315,7 +315,7 @@ private fun HeroSlide(
                             .graphicsLayer {
                                 scaleX = 1.12f
                                 scaleY = 1.12f
-                                alpha = 0.62f
+                                alpha = 0.76f
                             }
                             .blur(radius = 28.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
                     )
@@ -325,9 +325,9 @@ private fun HeroSlide(
                             .fillMaxSize()
                             .background(
                                 Brush.verticalGradient(
-                                    0f to MultiFlixColors.Background.copy(alpha = 0.18f),
-                                    0.55f to MultiFlixColors.Background.copy(alpha = 0.10f),
-                                    1f to MultiFlixColors.Background.copy(alpha = 0.55f)
+                                    0f to MultiFlixColors.Background.copy(alpha = 0.14f),
+                                    0.55f to MultiFlixColors.Background.copy(alpha = 0.06f),
+                                    1f to MultiFlixColors.Background.copy(alpha = 0.48f)
                                 )
                             )
                     )
@@ -349,10 +349,10 @@ private fun HeroSlide(
                 .fillMaxSize()
                 .background(
                     Brush.horizontalGradient(
-                        0f to MultiFlixColors.Background.copy(alpha = 0.55f),
-                        0.24f to MultiFlixColors.Background.copy(alpha = 0.08f),
-                        0.76f to MultiFlixColors.Background.copy(alpha = 0.08f),
-                        1f to MultiFlixColors.Background.copy(alpha = 0.55f)
+                        0f to MultiFlixColors.Background.copy(alpha = 0.38f),
+                        0.24f to MultiFlixColors.Background.copy(alpha = 0.05f),
+                        0.76f to MultiFlixColors.Background.copy(alpha = 0.05f),
+                        1f to MultiFlixColors.Background.copy(alpha = 0.38f)
                     )
                 )
         )
