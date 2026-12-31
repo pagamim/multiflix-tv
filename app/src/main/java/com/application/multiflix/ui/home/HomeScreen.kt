@@ -49,7 +49,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -295,17 +298,48 @@ private fun HeroSlide(
         else ImageRequest.Builder(context).data(imageUrl).crossfade(true).build()
     }
     Box(modifier = Modifier.fillMaxSize()) {
-        // Full-bleed artwork fills the whole hero with no side bands or visible seams.
+        // Full artwork is never cropped or zoomed. A blurred, darkened cover copy fills the
+        // side areas with matching colors, and the complete image sits centered on top.
         // Only the image crossfades, so the focused button keeps focus while the slideshow advances.
         Crossfade(targetState = imageModel, animationSpec = tween(450), label = "heroBackdrop") { model ->
             if (model != null) {
-                AsyncImage(
-                    model = model,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    alignment = Alignment.Center,
-                    modifier = Modifier.fillMaxSize()
-                )
+                Box(modifier = Modifier.fillMaxSize().clipToBounds()) {
+                    // Ambient backdrop: same artwork cropped to fill, scaled, blurred and dimmed.
+                    AsyncImage(
+                        model = model,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        alignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = 1.12f
+                                scaleY = 1.12f
+                                alpha = 0.62f
+                            }
+                            .blur(radius = 28.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+                    )
+                    // Soft dark wash separates the complete artwork from the ambient backdrop.
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0f to MultiFlixColors.Background.copy(alpha = 0.18f),
+                                    0.55f to MultiFlixColors.Background.copy(alpha = 0.10f),
+                                    1f to MultiFlixColors.Background.copy(alpha = 0.55f)
+                                )
+                            )
+                    )
+                    // Foreground: the whole artwork, centered and uncropped.
+                    AsyncImage(
+                        model = model,
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        alignment = Alignment.Center,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
         }
         // Soft side scrims frame the artwork; the stronger bottom scrim keeps the title
