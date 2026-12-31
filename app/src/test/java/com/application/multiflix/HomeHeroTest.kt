@@ -5,7 +5,9 @@ import com.application.multiflix.domain.model.HomeRow
 import com.application.multiflix.domain.model.MediaItem
 import com.application.multiflix.domain.model.MediaType
 import com.application.multiflix.ui.home.buildHero
+import com.application.multiflix.ui.home.heroPrimaryOpensDetails
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -55,6 +57,12 @@ class HomeHeroTest {
             listOf("first", "second", "third", "movie-a", "movie-b"),
             hero.map { it.id }
         )
+    }
+
+    @Test
+    fun heroSeriesOpensEpisodeMenuWhileMoviesPlayDirectly() {
+        assertTrue(heroPrimaryOpensDetails(item("series", MediaType.SERIES)))
+        assertFalse(heroPrimaryOpensDetails(item("movie", MediaType.MOVIE)))
     }
 
     @Test

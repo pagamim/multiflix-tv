@@ -41,6 +41,10 @@ class LiveTertiaryCatalog(
     internal suspend fun loadChannels(force: Boolean = false): List<SecondaryChannel>? = withContext(Dispatchers.IO) {
         channelsMutex.withLock {
             val now = clock()
+            if (force) {
+                // A forced refresh asks for fresh links; drop lazily resolved page options too.
+                pageOptions.clear()
+            }
             if (!force) {
                 channelsCache?.takeIf { now - channelsCachedAt < CHANNELS_TTL_MS }?.let { return@withLock it }
                 if (channelsFile.exists() && now - channelsFile.lastModified() < CHANNELS_TTL_MS) {

@@ -1,6 +1,7 @@
 package com.application.multiflix.ui.live
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,8 +39,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -90,6 +96,9 @@ import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 @Composable
 fun LiveHubScreen(onOpenSection: (LiveSection) -> Unit) {
@@ -113,7 +122,7 @@ fun LiveHubScreen(onOpenSection: (LiveSection) -> Unit) {
         }
         item(key = "portugal") {
             LiveSectionCard(
-                badge = "PT",
+                section = LiveSection.PORTUGAL,
                 title = LiveSection.PORTUGAL.label,
                 description = l("RTP, SIC, TVI, notícias, generalistas, rádios e praias (Beachcam).", "RTP, SIC, TVI, news, general channels, radio and beaches (Beachcam)."),
                 focusRequester = firstFocus,
@@ -122,7 +131,7 @@ fun LiveHubScreen(onOpenSection: (LiveSection) -> Unit) {
         }
         item(key = "brazil") {
             LiveSectionCard(
-                badge = "BR",
+                section = LiveSection.BRAZIL,
                 title = LiveSection.BRAZIL.label,
                 description = l("Canais brasileiros por categoria, com logótipos e guia de programação (EPG).", "Brazilian channels by category, with logos and a TV guide (EPG)."),
                 onClick = { onOpenSection(LiveSection.BRAZIL) }
@@ -130,7 +139,7 @@ fun LiveHubScreen(onOpenSection: (LiveSection) -> Unit) {
         }
         item(key = "sports") {
             LiveSectionCard(
-                badge = "FT",
+                section = LiveSection.SPORTS,
                 title = LiveSection.SPORTS.label,
                 description = l("Jogos de futebol em direto, próximos e terminados, e canais de desporto.", "Live, upcoming and finished football matches, plus sports channels."),
                 onClick = { onOpenSection(LiveSection.SPORTS) }
@@ -149,7 +158,7 @@ fun LiveHubScreen(onOpenSection: (LiveSection) -> Unit) {
 
 @Composable
 private fun LiveSectionCard(
-    badge: String,
+    section: LiveSection,
     title: String,
     description: String,
     focusRequester: FocusRequester? = null,
@@ -182,13 +191,17 @@ private fun LiveSectionCard(
                 .background(if (focused) MultiFlixColors.Accent else MultiFlixColors.SurfaceHigher),
             contentAlignment = Alignment.Center
         ) {
-            AppText(
-                text = badge,
-                size = 15.sp,
-                weight = FontWeight.Black,
-                color = if (focused) Color.White else MultiFlixColors.TextPrimary,
-                maxLines = 1
-            )
+            when (section) {
+                LiveSection.PORTUGAL -> FlagIcon(
+                    flag = LiveFlag.PORTUGAL,
+                    modifier = Modifier.width(32.dp).height(21.dp)
+                )
+                LiveSection.BRAZIL -> FlagIcon(
+                    flag = LiveFlag.BRAZIL,
+                    modifier = Modifier.width(32.dp).height(21.dp)
+                )
+                LiveSection.SPORTS -> SoccerBallIcon(modifier = Modifier.size(30.dp))
+            }
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             AppText(text = title, size = 16.sp, weight = FontWeight.Bold, maxLines = 1)
@@ -201,6 +214,97 @@ private fun LiveSectionCard(
             color = if (focused) MultiFlixColors.AccentWarm else MultiFlixColors.TextMuted,
             maxLines = 1
         )
+    }
+}
+
+private enum class LiveFlag { PORTUGAL, BRAZIL }
+
+@Composable
+private fun FlagIcon(
+    flag: LiveFlag,
+    modifier: Modifier = Modifier
+) {
+    Box(modifier = modifier.clip(RoundedCornerShape(3.dp))) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            when (flag) {
+                LiveFlag.PORTUGAL -> {
+                    drawRect(color = Color(0xFF046A38), topLeft = Offset.Zero, size = Size(w * 0.4f, h))
+                    drawRect(color = Color(0xFFDA291C), topLeft = Offset(w * 0.4f, 0f), size = Size(w * 0.6f, h))
+                    val cx = w * 0.4f
+                    val cy = h * 0.5f
+                    val radius = h * 0.30f
+                    drawCircle(color = Color(0xFFFFE900), radius = radius, center = Offset(cx, cy))
+                    drawCircle(
+                        color = Color(0xFFDA291C),
+                        radius = radius * 0.62f,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = radius * 0.18f)
+                    )
+                    drawCircle(color = Color.White, radius = radius * 0.38f, center = Offset(cx, cy))
+                    drawRect(
+                        color = Color(0xFFDA291C),
+                        topLeft = Offset(cx - radius * 0.22f, cy - radius * 0.25f),
+                        size = Size(radius * 0.44f, radius * 0.5f)
+                    )
+                }
+                LiveFlag.BRAZIL -> {
+                    drawRect(color = Color(0xFF009C3B))
+                    val diamond = Path().apply {
+                        moveTo(w * 0.5f, h * 0.08f)
+                        lineTo(w * 0.92f, h * 0.5f)
+                        lineTo(w * 0.5f, h * 0.92f)
+                        lineTo(w * 0.08f, h * 0.5f)
+                        close()
+                    }
+                    drawPath(diamond, color = Color(0xFFFFDF00))
+                    drawCircle(color = Color(0xFF002776), radius = h * 0.23f, center = Offset(w * 0.5f, h * 0.5f))
+                    drawLine(
+                        color = Color.White,
+                        start = Offset(w * 0.35f, h * 0.58f),
+                        end = Offset(w * 0.67f, h * 0.42f),
+                        strokeWidth = h * 0.085f,
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SoccerBallIcon(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        val radius = minOf(w, h) * 0.46f
+        drawCircle(color = Color.White, radius = radius, center = Offset(cx, cy))
+        drawCircle(
+            color = Color(0xFF111111),
+            radius = radius,
+            center = Offset(cx, cy),
+            style = Stroke(width = radius * 0.14f)
+        )
+        val centerRadius = radius * 0.30f
+        drawCircle(color = Color(0xFF111111), radius = centerRadius, center = Offset(cx, cy))
+        repeat(5) { index ->
+            val angle = (-90.0 + index * 72.0) * PI / 180.0
+            val px = cx + cos(angle).toFloat() * radius * 0.63f
+            val py = cy + sin(angle).toFloat() * radius * 0.63f
+            drawLine(
+                color = Color(0xFF111111),
+                start = Offset(
+                    cx + cos(angle).toFloat() * centerRadius * 0.8f,
+                    cy + sin(angle).toFloat() * centerRadius * 0.8f
+                ),
+                end = Offset(px, py),
+                strokeWidth = radius * 0.10f
+            )
+            drawCircle(color = Color(0xFF111111), radius = radius * 0.19f, center = Offset(px, py))
+        }
     }
 }
 

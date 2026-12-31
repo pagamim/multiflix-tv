@@ -78,7 +78,22 @@ fun LiveDirectoryListScreen(
         LiveDirectoryViewModel(it.liveDirectoryRepository, section)
     }
     val state by vm.state.collectAsState()
-    LaunchedEffect(section) { vm.load() }
+    LaunchedEffect(section) {
+        if (section == LiveSection.SPORTS) {
+            // Every entry into Desporto refreshes the directory and ranks the best working links.
+            vm.load(force = true, rankSports = true)
+        } else {
+            vm.load()
+        }
+    }
+    LaunchedEffect(section) {
+        if (section == LiveSection.SPORTS) {
+            while (true) {
+                delay(90_000)
+                vm.refreshQuietly()
+            }
+        }
+    }
 
     var message by remember { mutableStateOf<String?>(null) }
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -121,6 +136,7 @@ fun LiveDirectoryListScreen(
                 matches = current.matches,
                 channels = current.channels,
                 stale = current.stale,
+                refreshing = current.refreshing,
                 nowMs = nowMs,
                 onRefresh = vm::refresh,
                 onMessage = { message = it },
@@ -265,6 +281,7 @@ private fun SportsDirectoryContent(
     matches: List<LiveDirectoryMatch>,
     channels: List<LiveDirectoryChannel>,
     stale: Boolean,
+    refreshing: Boolean,
     nowMs: Long,
     onRefresh: () -> Unit,
     onMessage: (String) -> Unit,
@@ -309,10 +326,10 @@ private fun SportsDirectoryContent(
             Column(modifier = Modifier.weight(1f)) {
                 AppText(text = LiveSection.SPORTS.label, size = 22.sp, weight = FontWeight.Bold, maxLines = 1)
                 AppText(
-                    text = if (stale) {
-                        l("A mostrar dados guardados. Sem ligação ao serviço.", "Showing cached data. No connection to the service.")
-                    } else {
-                        l(
+                    text = when {
+                        stale -> l("A mostrar dados guardados. Sem ligação ao serviço.", "Showing cached data. No connection to the service.")
+                        refreshing -> l("A atualizar os melhores links de desporto…", "Refreshing the best sports links…")
+                        else -> l(
                             "${matches.size} jogos · ${sportChannels.size} canais de desporto",
                             "${matches.size} matches · ${sportChannels.size} sports channels"
                         )

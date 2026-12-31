@@ -11,6 +11,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.decodeFromString
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -46,6 +47,12 @@ class LiveDirectoryRepository(
     private val mutex = Mutex()
     private val probeClient: OkHttpClient by lazy {
         httpClient.newBuilder()
+            .dispatcher(
+                Dispatcher().apply {
+                    maxRequests = 64
+                    maxRequestsPerHost = 24
+                }
+            )
             .callTimeout(4, TimeUnit.SECONDS)
             .connectTimeout(3, TimeUnit.SECONDS)
             .readTimeout(4, TimeUnit.SECONDS)
@@ -229,12 +236,66 @@ class LiveDirectoryRepository(
         return result
     }
 
+    /**
+     * Refreshes the football directory links: probes the live/upcoming match streams and
+     * sports-channel streams, then puts the fastest healthy sources first. Dead links stay
+     * at the end as a last-resort fallback so the player can still try them.
+     */
+    suspend fun optimizeSportsDirectory(
+        matches: List<LiveDirectoryMatch>,
+        channels: List<LiveDirectoryChannel>
+    ): Pair<List<LiveDirectoryMatch>, List<LiveDirectoryChannel>> {
+        val probeTargets = LinkedHashMap<String, LiveStream>()
+        fun add(stream: LiveStream) {
+            if (probeTargets.size >= MAX_SPORTS_PROBE_STREAMS) return
+            if (!stream.playable) return
+            probeTargets.putIfAbsent(stream.url, stream)
+        }
+        matches
+            .filter { it.status != LiveMatchStatus.FINISHED }
+            .sortedWith(
+                compareBy<LiveDirectoryMatch> {
+                    when (it.status) {
+                        LiveMatchStatus.LIVE -> 0
+                        LiveMatchStatus.UPCOMING -> 1
+                        else -> 2
+                    }
+                }.thenBy { it.startMs }
+            )
+            .forEach { match ->
+                match.providers.forEach { provider ->
+                    provider.playableStreams.forEach(::add)
+                }
+            }
+        liveSportChannels(channels).forEach { channel ->
+            channel.providers.forEach { provider ->
+                provider.playableStreams.forEach(::add)
+            }
+        }
+        if (probeTargets.isEmpty()) return matches to channels
+        val probes = try {
+            probeStreams(probeTargets.values.toList(), limit = MAX_SPORTS_PROBE_STREAMS)
+                .associateBy { it.url }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyMap()
+        }
+        if (probes.isEmpty()) return matches to channels
+        return withContext(Dispatchers.Default) {
+            rankSportsDirectory(matches, channels, probes)
+        }
+    }
+
     /** Quick HEAD probe used only to pick the fastest healthy failover stream. */
-    suspend fun probeStreams(streams: List<LiveStream>): List<LiveStreamProbe> = coroutineScope {
+    suspend fun probeStreams(
+        streams: List<LiveStream>,
+        limit: Int = MAX_PROBE_STREAMS
+    ): List<LiveStreamProbe> = coroutineScope {
         streams
             .filter { it.playable }
             .distinctBy { it.url }
-            .take(MAX_PROBE_STREAMS)
+            .take(limit.coerceAtLeast(1))
             .map { stream ->
                 async(Dispatchers.IO) {
                     val started = System.nanoTime()
@@ -311,6 +372,7 @@ class LiveDirectoryRepository(
         private const val CHANNELS_TTL_MS = 3L * 60L * 1000L
         private const val MATCHES_TTL_MS = 2L * 60L * 1000L
         private const val MAX_PROBE_STREAMS = 20
+        private const val MAX_SPORTS_PROBE_STREAMS = 40
         private val matchDateFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.US)
 
         internal fun parseChannels(raw: String): List<LiveDirectoryChannel> {
@@ -453,3 +515,75 @@ class LiveDirectoryRepository(
 }
 
 class LiveDirectoryException(message: String) : Exception(message)
+
+/** Orders streams inside a provider: healthy fastest first, unprobed next, dead last. */
+internal fun rankLiveStreams(
+    streams: List<LiveStream>,
+    probes: Map<String, LiveStreamProbe>
+): List<LiveStream> {
+    if (probes.isEmpty()) return streams
+    return streams.sortedWith(
+        compareBy<LiveStream> { stream ->
+            when (probes[stream.url]?.healthy) {
+                true -> 0
+                null -> 1
+                false -> 2
+            }
+        }.thenBy { stream ->
+            probes[stream.url]?.takeIf { it.healthy }?.elapsedMs ?: Long.MAX_VALUE
+        }
+    )
+}
+
+private data class RankedProvider(
+    val provider: LiveProvider,
+    val rank: Int,
+    val bestElapsedMs: Long,
+    val originalIndex: Int
+)
+
+/** Orders provider links: working ones first (fastest healthy link), unknown/lazy next, dead last. */
+internal fun rankLiveProviders(
+    providers: List<LiveProvider>,
+    probes: Map<String, LiveStreamProbe>
+): List<LiveProvider> {
+    if (probes.isEmpty()) return providers
+    return providers.mapIndexed { index, provider ->
+        val streams = provider.streams
+        val anyHealthy = streams.any { probes[it.url]?.healthy == true }
+        val anyUnknown = provider.lazyFeeds.isNotEmpty() || streams.any { probes[it.url] == null }
+        val bestMs = streams.mapNotNull { stream ->
+            probes[stream.url]?.takeIf { it.healthy }?.elapsedMs
+        }.minOrNull() ?: Long.MAX_VALUE
+        RankedProvider(
+            provider = provider.copy(streams = rankLiveStreams(streams, probes)),
+            rank = when {
+                anyHealthy -> 0
+                anyUnknown -> 1
+                else -> 2
+            },
+            bestElapsedMs = bestMs,
+            originalIndex = index
+        )
+    }
+        .sortedWith(
+            compareBy<RankedProvider> { it.rank }
+                .thenBy { it.bestElapsedMs }
+                .thenBy { it.originalIndex }
+        )
+        .map { it.provider }
+}
+
+internal fun rankSportsDirectory(
+    matches: List<LiveDirectoryMatch>,
+    channels: List<LiveDirectoryChannel>,
+    probes: Map<String, LiveStreamProbe>
+): Pair<List<LiveDirectoryMatch>, List<LiveDirectoryChannel>> {
+    val rankedMatches = matches.map { match ->
+        match.copy(providers = rankLiveProviders(match.providers, probes))
+    }
+    val rankedChannels = channels.map { channel ->
+        channel.copy(providers = rankLiveProviders(channel.providers, probes))
+    }
+    return rankedMatches to rankedChannels
+}

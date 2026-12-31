@@ -44,6 +44,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -70,7 +71,9 @@ fun AppDialog(
     title: String,
     onDismiss: () -> Unit,
     maxWidth: Dp = 560.dp,
+    maxHeightFraction: Float = 1f,
     dismissible: Boolean = true,
+    onPreviewKey: (KeyEvent) -> Boolean = { false },
     content: @Composable ColumnScope.() -> Unit
 ) {
     Dialog(
@@ -88,11 +91,12 @@ fun AppDialog(
                 .padding(24.dp),
             contentAlignment = Alignment.Center
         ) {
-            val maxDialogHeight = maxHeight
+            val maxDialogHeight = maxHeight * maxHeightFraction.coerceIn(0.25f, 1f)
             Column(
                 modifier = Modifier
                     .width(maxWidth)
                     .heightIn(max = maxDialogHeight)
+                    .onPreviewKeyEvent(onPreviewKey)
                     .clip(RoundedCornerShape(18.dp))
                     .background(MultiFlixColors.SurfaceHigh)
                     .border(1.dp, MultiFlixColors.Outline, RoundedCornerShape(18.dp))

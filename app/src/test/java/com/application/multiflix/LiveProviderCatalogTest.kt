@@ -9,8 +9,10 @@ import com.application.multiflix.data.live.LiveMatchStatus
 import com.application.multiflix.data.live.LiveProvider
 import com.application.multiflix.data.live.LiveSecondaryCatalog
 import com.application.multiflix.data.live.LiveStream
+import com.application.multiflix.data.live.LiveStreamProbe
 import com.application.multiflix.data.live.LiveTertiaryCatalog
 import com.application.multiflix.data.live.LiveDirectoryRepository
+import com.application.multiflix.data.live.rankSportsDirectory
 import com.application.multiflix.data.live.SecondaryChannel
 import com.application.multiflix.data.live.SecondaryEvent
 import com.application.multiflix.data.live.SecondaryOption
@@ -261,6 +263,64 @@ class LiveProviderCatalogTest {
         val caze = merged.first { it.id == "cazetv" }.providers.last()
         assertEquals(listOf("CazeTV"), caze.lazyFeeds.map { it.label })
         assertEquals("globo sao paulo", LiveTertiaryCatalog.matchKey("Globo SP"))
+    }
+
+    @Test
+    fun sportsRankingPutsFastestHealthyProviderAndStreamsFirst() {
+        val dead = LiveStream("Dead", "HD", "https://embed.example/dead")
+        val slow = LiveStream("Slow", "HD", "https://embed.example/slow")
+        val fast = LiveStream("Fast", "FHD", "https://embed.example/fast")
+        val unknown = LiveStream("Unknown", "HD", "https://embed.example/unknown")
+        val match = LiveDirectoryMatch(
+            id = "m1",
+            title = "Benfica x Sporting",
+            description = null,
+            posterUrl = null,
+            category = "Futebol",
+            competition = "Liga Portugal",
+            startMs = 1_700_000_000_000L,
+            status = LiveMatchStatus.LIVE,
+            popular = true,
+            providers = listOf(
+                LiveProvider(LIVE_PROVIDER_PRIMARY, listOf(dead)),
+                LiveProvider(LIVE_PROVIDER_SECONDARY, listOf(slow, fast, unknown))
+            )
+        )
+        val probes = listOf(
+            LiveStreamProbe(url = dead.url, healthy = false, elapsedMs = 90L),
+            LiveStreamProbe(url = slow.url, healthy = true, elapsedMs = 800L),
+            LiveStreamProbe(url = fast.url, healthy = true, elapsedMs = 140L)
+        ).associateBy { it.url }
+
+        val ranked = rankSportsDirectory(listOf(match), emptyList(), probes).first.single()
+        assertEquals(
+            listOf(LIVE_PROVIDER_SECONDARY, LIVE_PROVIDER_PRIMARY),
+            ranked.providers.map { it.key }
+        )
+        assertEquals(listOf("Fast", "Slow", "Unknown"), ranked.providers.first().streams.map { it.label })
+        assertEquals(listOf("Dead"), ranked.providers.last().streams.map { it.label })
+    }
+
+    @Test
+    fun sportsRankingKeepsLazyProviderAheadOfDeadKnownProvider() {
+        val dead = LiveStream("Dead", "HD", "https://embed.example/dead")
+        val channel = channel(
+            id = "sportv",
+            name = "Sportv",
+            providers = listOf(
+                LiveProvider(LIVE_PROVIDER_PRIMARY, listOf(dead)),
+                LiveProvider(
+                    key = LIVE_PROVIDER_SECONDARY,
+                    lazyFeeds = listOf(com.application.multiflix.data.live.LiveFeedRef("Sportv", "https://secondary.example/sportv"))
+                )
+            )
+        )
+        val probes = mapOf(dead.url to LiveStreamProbe(dead.url, healthy = false, elapsedMs = 50L))
+        val ranked = rankSportsDirectory(emptyList(), listOf(channel), probes).second.single()
+        assertEquals(
+            listOf(LIVE_PROVIDER_SECONDARY, LIVE_PROVIDER_PRIMARY),
+            ranked.providers.map { it.key }
+        )
     }
 
     private fun channel(id: String, name: String, providers: List<LiveProvider>) = LiveDirectoryChannel(
