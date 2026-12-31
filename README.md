@@ -19,7 +19,7 @@ app screen, with the rest of the page hidden and native overlay controls.
 ## v1.2.13 — Full hero artwork over blurred ambient backdrop (2026-12-31)
 
 - Home hero slideshow now shows the complete artwork for each highlight without zooming or cropping. The side areas are filled with a blurred, dimmed copy of the same artwork, keeping the full image readable while filling the screen.
-- Release: https://github.com/pagamim/multiflix-tv/releases/tag/v1.2.13
+- Release APK: `docs/multiflix-tv.apk` (versionCode 10213, versionName 1.2.13, signed with the MultiFlix release key, SHA-256 `e3eb22d775573b3b423ff6e22aac802148cc921c8911df6d77990b204c321e62`); GitHub release: https://github.com/pagamim/multiflix-tv/releases/tag/v1.2.13
 
 ## v1.2.12 — Live TV “TV em Directo” refresh and Home hero fixes (2026-12-31)
 
