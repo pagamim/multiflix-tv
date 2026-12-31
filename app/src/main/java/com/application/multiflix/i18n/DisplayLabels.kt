@@ -1,5 +1,16 @@
 package com.application.multiflix.i18n
 
+/** Localized display text for source badges such as "Novo" / "Destaque". */
+fun localizeBadgeLabel(badge: String?): String? {
+    val value = badge?.trim().orEmpty()
+    if (value.isEmpty()) return null
+    return when (value.lowercase(java.util.Locale.ROOT)) {
+        "novo", "new" -> l("Novo", "New")
+        "destaque", "featured" -> l("Destaque", "Featured")
+        else -> value
+    }
+}
+
 private val EN_TO_PT = mapOf(
     "portuguese" to "Português",
     "brazilian portuguese" to "Português (Brasil)",

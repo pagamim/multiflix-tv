@@ -32,8 +32,23 @@ object VisibleOnlyBringIntoViewSpec : BringIntoViewSpec {
     }
 }
 
+/**
+ * Disables Compose's automatic focus bring-into-view. Poster grids move focus and scroll
+ * explicitly in [rememberGridKeyModifier], so the extra focus scroll only caused small jumps.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+object NoAutoBringIntoViewSpec : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ProvideVisibleOnlyBringIntoView(content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalBringIntoViewSpec provides VisibleOnlyBringIntoViewSpec, content = content)
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun ProvideNoAutoBringIntoView(content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalBringIntoViewSpec provides NoAutoBringIntoViewSpec, content = content)
 }

@@ -25,6 +25,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -563,7 +565,10 @@ private fun ChangelogDialog(
             color = MultiFlixColors.TextSecondary,
             lineHeight = 19.sp
         )
-        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Column(
+            modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
             note.items.forEach { item ->
                 Row(
                     verticalAlignment = Alignment.Top,
@@ -626,7 +631,10 @@ private fun MandatoryUpdateDialog(
                 color = MultiFlixColors.TextSecondary,
                 lineHeight = 19.sp
             )
-            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Column(
+                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
                 notes.forEach { item ->
                     Row(
                         verticalAlignment = Alignment.Top,

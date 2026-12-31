@@ -57,6 +57,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -120,6 +121,7 @@ import com.application.multiflix.playback.allowsAutoStartTap
 import com.application.multiflix.playback.embedExtraActions
 import com.application.multiflix.playback.embedHasPlaybackEvidence
 import com.application.multiflix.playback.embedWatchdogDue
+import com.application.multiflix.playback.embedWatchdogTimeoutMs
 import com.application.multiflix.playback.ResolvedStream
 import com.application.multiflix.playback.SEEK_STEP_SECONDS
 import com.application.multiflix.playback.SeekClickState
@@ -334,6 +336,15 @@ fun InAppPlayerScreen(
     val embedActive = isEmbed && overlay == PlayerOverlay.NONE && embedState !is EmbedState.Failed && !ended
     val embedWatchdogShowing = embedWatchdogVisible && embedActive
     val embedRunning = embedActive && !embedWatchdogShowing
+    // Latest values for the watchdog loop: status/progress updates must not reset its timer.
+    val latestEmbedState by rememberUpdatedState(embedState)
+    val latestEmbedRunning by rememberUpdatedState(embedRunning)
+    val latestEmbedPlaying by rememberUpdatedState(embedPlaying)
+    val latestEmbedStatus by rememberUpdatedState(embedStatus)
+    val latestEmbedChallenge by rememberUpdatedState(embedChallenge)
+    val latestAutoStartEmbed by rememberUpdatedState(autoStartEmbed)
+    val latestWatchdogDismissed by rememberUpdatedState(embedWatchdogDismissed)
+    val latestOverlay by rememberUpdatedState(overlay)
     val focusOnRoot = embedRunning ||
         (nativeActive && overlay == PlayerOverlay.NONE && !controlsVisible && mediaError == null && !ended)
 
@@ -1129,25 +1140,46 @@ fun InAppPlayerScreen(
     }
 
     // Dead / Cloudflare-blocked provider watchdog: the source page mounted the provider
-    // player, but its main video reports no playback evidence. After 13 s show the native
-    // card so the user can retry, choose another channel or keep waiting.
+    // player, but its main video reports no playback evidence. The timer runs from the
+    // moment the page is ready and auto-start taps finished, and status updates never reset
+    // it. Cloudflare/Turnstile or protected hosts get a longer grace so the user can solve
+    // the challenge or the challenge can solve itself before the warning card appears.
     LaunchedEffect(
-        session, playback?.stream?.url, playback?.channel?.id, isEmbed, embedRunning,
-        embedState, embedPlaying, embedStatus, embedWatchdogDismissed
+        session, playback?.stream?.url, playback?.channel?.id, isEmbed, embedWatchdogDismissed
     ) {
-        if (!isEmbed || !embedRunning || embedState !is EmbedState.Ready) return@LaunchedEffect
-        if (embedWatchdogDismissed) return@LaunchedEffect
-        if (embedHasPlaybackEvidence(embedPlaying, embedStatus)) return@LaunchedEffect
-        val startedAt = SystemClock.uptimeMillis()
-        delay(EMBED_WATCHDOG_MS)
-        if (embedWatchdogDue(
-                ready = embedState is EmbedState.Ready,
-                hasEvidence = embedHasPlaybackEvidence(embedPlaying, embedStatus),
-                elapsedMs = SystemClock.uptimeMillis() - startedAt,
-                dismissed = embedWatchdogDismissed
+        if (!isEmbed) return@LaunchedEffect
+        val streamUrl = playback?.stream?.url.orEmpty()
+        var readySince: Long? = null
+        while (true) {
+            delay(400)
+            if (latestWatchdogDismissed) return@LaunchedEffect
+            if (latestEmbedState is EmbedState.Failed) return@LaunchedEffect
+            if (latestOverlay != PlayerOverlay.NONE || !latestEmbedRunning) {
+                readySince = null
+                continue
+            }
+            if (latestEmbedState !is EmbedState.Ready || latestAutoStartEmbed) {
+                readySince = null
+                continue
+            }
+            if (embedHasPlaybackEvidence(latestEmbedPlaying, latestEmbedStatus)) return@LaunchedEffect
+            val now = SystemClock.uptimeMillis()
+            if (readySince == null) readySince = now
+            val timeout = embedWatchdogTimeoutMs(
+                challenge = latestEmbedChallenge,
+                protectedHost = !allowsAutoStartTap(streamUrl)
             )
-        ) {
-            embedWatchdogVisible = true
+            if (embedWatchdogDue(
+                    ready = true,
+                    hasEvidence = false,
+                    elapsedMs = now - readySince,
+                    dismissed = latestWatchdogDismissed,
+                    timeoutMs = timeout
+                )
+            ) {
+                embedWatchdogVisible = true
+                return@LaunchedEffect
+            }
         }
     }
 
@@ -1451,6 +1483,18 @@ fun InAppPlayerScreen(
             cancelEmbedTouch()
             return@BackHandler
         }
+        if (isEmbed && overlay == PlayerOverlay.NONE &&
+            (embedOsdVisible || embedBarVisible || seekHoldDir != 0 || embedSeekBadge != null)
+        ) {
+            // Back hides the OSD / seek bar first and returns to normal playback.
+            seekHoldDir = 0
+            embedOsdVisible = false
+            embedSeekBadge = null
+            embedSeekClick = SeekClickState()
+            embedBarVisible = false
+            session.requestEmbedStatus()
+            return@BackHandler
+        }
         seekHoldDir = 0
         when {
             overlay != PlayerOverlay.NONE -> overlay = PlayerOverlay.NONE
@@ -1689,7 +1733,18 @@ fun InAppPlayerScreen(
                             if (!repeat) {
                                 val dir = if (event.key == Key.DirectionLeft) -1 else 1
                                 if (!seekActive) enterSeekMode()
-                                if (seekActive) seekPreviewStep(dir)
+                                if (seekActive) {
+                                    seekPreviewStep(dir)
+                                } else {
+                                    // Timeline not ready yet (provider status still arriving):
+                                    // ask for it and show feedback instead of doing nothing.
+                                    session.requestEmbedStatus()
+                                    embedOsdVisible = true
+                                    embedOsdTick++
+                                    embedBarVisible = true
+                                    embedBarTick++
+                                    embedSeekBadge = l("Preparando a linha do tempo…", "Preparing timeline…")
+                                }
                             }
                             true
                         }

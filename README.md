@@ -251,6 +251,10 @@ export PATH="$JAVA_HOME/bin:$PATH"
 
 ## Build and test commands
 
+**Do not build APK files on the local machine.** Local release builds use too much RAM.
+Use GitHub Actions: push a `v*` tag for a PROD release (`Android Release` workflow) or push
+to `dev` for a DEV build (`Dev Build` workflow).
+
 ```bash
 # Debug APK (also: ./scripts/build-debug.sh)
 ./gradlew :app:assembleDebug

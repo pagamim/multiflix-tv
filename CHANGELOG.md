@@ -3,6 +3,26 @@
 All notable changes to MultiFlix TV are listed here. The app shows the same notes in a
 small "Novidades" / "What's new" popup once after each update.
 
+## v1.2.11 — 2026-12-31
+
+### Added
+- New opening loading screen (approved design). Input is ignored while the animation runs.
+- Redesigned Home hero: centered full artwork over a dimmed backdrop, one dot per slide,
+  controls aligned to the right.
+
+### Fixed
+- Filmes/Séries poster grid no longer jumps while moving focus. Up from the first row moves
+  to the year/genre/service rows, and choosing a genre filters the titles and returns focus
+  to the first card.
+- "Últimos episódios" cards now show the series name with a season/episode label (for
+  example `T2 E6`) and a localized `Novo` / `New` tag.
+- The playback warning card no longer appears too early while a Cloudflare/captcha page is
+  loading. Protected hosts get a 45-second grace period. While the timeline is preparing,
+  Left/Right shows a "Preparing timeline…" message instead of doing nothing.
+- In the source player, Back now hides the seek bar/OSD first; a second Back exits.
+- The update/changelog dialog is limited in height and its notes scroll, so the action
+  button stays visible with long notes.
+
 ## v1.2.10 — 2026-12-29
 
 ### Added
