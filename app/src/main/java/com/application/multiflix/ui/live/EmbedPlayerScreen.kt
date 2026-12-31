@@ -22,6 +22,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -526,11 +527,15 @@ fun EmbedPlayerScreen(
             }
     ) {
         if (session != null) {
-            AndroidView(
-                factory = { session.container },
-                update = { session.clearPageFocus() },
-                modifier = Modifier.fillMaxSize()
-            )
+            // Recreate the AndroidView host when the session changes (Link/Stream switch):
+            // the old WebView is destroyed with its container, so it must not stay attached.
+            key(session) {
+                AndroidView(
+                    factory = { session.container },
+                    update = { session.clearPageFocus() },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
 
         if (errorMessage == null && (session == null || playbackState is EmbedPlaybackState.Loading)) {

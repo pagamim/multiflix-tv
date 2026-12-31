@@ -15,10 +15,17 @@ data class AuthSession(
 )
 
 @Serializable
+data class UserMetadataDto(
+    @SerialName("active_device_hash") val activeDeviceHash: String? = null,
+    @SerialName("active_device_name") val activeDeviceName: String? = null
+)
+
+@Serializable
 data class AuthUserDto(
     val id: String = "",
     val email: String? = null,
-    @SerialName("email_confirmed_at") val emailConfirmedAt: String? = null
+    @SerialName("email_confirmed_at") val emailConfirmedAt: String? = null,
+    @SerialName("user_metadata") val userMetadata: UserMetadataDto? = null
 )
 
 @Serializable
@@ -49,6 +56,15 @@ data class EntitlementDto(
     val trial: TrialInfoDto? = null,
     @SerialName("is_admin") val isAdmin: Boolean = false,
     @SerialName("server_time") val serverTime: String? = null
+)
+
+@Serializable
+data class DeviceSessionDto(
+    val active: Boolean = false,
+    val blocked: Boolean = false,
+    val reason: String? = null,
+    @SerialName("active_device_name") val activeDeviceName: String? = null,
+    @SerialName("claimed_at") val claimedAt: String? = null
 )
 
 @Serializable

@@ -1,6 +1,8 @@
 package com.application.multiflix.ui.home
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -76,6 +78,7 @@ import com.application.multiflix.domain.model.HomeRowIds
 import com.application.multiflix.domain.model.MediaItem
 import com.application.multiflix.domain.model.MediaType
 import com.application.multiflix.i18n.l
+import com.application.multiflix.i18n.localizeBadgeLabel
 import com.application.multiflix.ui.appViewModel
 import com.application.multiflix.ui.homeRowTarget
 import com.application.multiflix.ui.components.AppButton
@@ -289,22 +292,45 @@ private fun HeroSlide(
         else ImageRequest.Builder(context).data(imageUrl).crossfade(true).build()
     }
     Box(modifier = Modifier.fillMaxSize()) {
-        if (imageModel != null) {
-            AsyncImage(
-                model = imageModel,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
+        // Full artwork centered and never cropped. A dimmed, slightly enlarged copy fills the
+        // side bands so the 16:9 screen has no black bars. Only the image crossfades, so the
+        // focused button keeps focus while the slideshow advances.
+        Crossfade(targetState = imageModel, animationSpec = tween(450), label = "heroBackdrop") { model ->
+            if (model != null) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    AsyncImage(
+                        model = model,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                alpha = 0.34f
+                                scaleX = 1.08f
+                                scaleY = 1.08f
+                            }
+                    )
+                    AsyncImage(
+                        model = model,
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        alignment = Alignment.Center,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
         }
+        // Soft side scrims blend the centered image into the screen edges; the stronger
+        // bottom scrim keeps the title and controls readable without hiding the artwork.
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.horizontalGradient(
-                        0f to MultiFlixColors.Background.copy(alpha = 0.97f),
-                        0.48f to MultiFlixColors.Background.copy(alpha = 0.78f),
-                        0.86f to Color.Transparent
+                        0f to MultiFlixColors.Background.copy(alpha = 0.78f),
+                        0.26f to MultiFlixColors.Background.copy(alpha = 0.16f),
+                        0.74f to MultiFlixColors.Background.copy(alpha = 0.16f),
+                        1f to MultiFlixColors.Background.copy(alpha = 0.78f)
                     )
                 )
         )
@@ -313,7 +339,9 @@ private fun HeroSlide(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.55f to Color.Transparent,
+                        0f to Color.Transparent,
+                        0.40f to Color.Transparent,
+                        0.70f to MultiFlixColors.Background.copy(alpha = 0.74f),
                         1f to MultiFlixColors.Background
                     )
                 )
@@ -321,9 +349,9 @@ private fun HeroSlide(
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(start = 24.dp, end = 24.dp, bottom = 16.dp)
-                .widthIn(max = 590.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .fillMaxWidth()
+                .padding(start = 24.dp, end = 24.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -335,15 +363,15 @@ private fun HeroSlide(
                 }
                 item.rating?.let { RatingPill(rating = it) }
                 item.badge?.takeIf { it.isNotBlank() && it.lowercase() != "destaque" }?.let {
-                    SmallBadge(text = it, background = MultiFlixColors.SurfaceHigher)
+                    SmallBadge(text = localizeBadgeLabel(it) ?: it, background = MultiFlixColors.SurfaceHigher)
                 }
             }
             AppText(
                 text = item.title,
-                size = 28.sp,
+                size = 26.sp,
                 weight = FontWeight.Black,
                 maxLines = 2,
-                lineHeight = 31.sp
+                lineHeight = 28.sp
             )
             if (item.genres.isNotEmpty()) {
                 AppText(
@@ -357,15 +385,18 @@ private fun HeroSlide(
             if (!item.synopsis.isNullOrBlank()) {
                 AppText(
                     text = item.synopsis,
-                    size = 13.sp,
+                    size = 12.sp,
                     color = MultiFlixColors.TextSecondary,
-                    maxLines = 2,
-                    lineHeight = 18.sp
+                    maxLines = 1,
+                    lineHeight = 16.sp
                 )
             }
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(2.dp))
             Row(
-                modifier = Modifier.then(heroFocusWrap.wrapModifier(if (count > 1) 5 else 3)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(heroFocusWrap.wrapModifier(if (count > 1) 5 else 3)),
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(9.dp)
             ) {
                 AppButton(
@@ -393,7 +424,7 @@ private fun HeroSlide(
                     onFocusedChange = { heroFocusWrap.onFocusedChange(2, it) }
                 )
                 if (count > 1) {
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.weight(1f))
                     AppIconButton(
                         icon = Icons.Filled.KeyboardArrowLeft,
                         contentDescription = l("Destaque anterior", "Previous highlight"),
@@ -406,11 +437,18 @@ private fun HeroSlide(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        repeat(count.coerceAtMost(8)) { dot ->
-                            val active = dot == index || (index >= 8 && dot == 7)
+                        // One dot per slide: the count always matches the featured list.
+                        repeat(count) { dot ->
+                            val active = dot == index
+                            val dotWidth by animateDpAsState(
+                                targetValue = if (active) 22.dp else 6.dp,
+                                animationSpec = tween(220),
+                                label = "heroDotWidth"
+                            )
                             Box(
                                 modifier = Modifier
-                                    .size(if (active) 8.dp else 6.dp)
+                                    .width(dotWidth)
+                                    .height(6.dp)
                                     .clip(CircleShape)
                                     .background(if (active) MultiFlixColors.Accent else MultiFlixColors.TextMuted.copy(alpha = 0.55f))
                             )

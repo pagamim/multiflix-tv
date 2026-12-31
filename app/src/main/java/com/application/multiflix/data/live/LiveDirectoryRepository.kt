@@ -37,7 +37,9 @@ class LiveDirectoryRepository(
     private val clock: () -> Long = System::currentTimeMillis,
     private val baseUrl: String = DEFAULT_BASE_URL,
     private val secondaryCatalog: LiveSecondaryCatalog? =
-        if (baseUrl == DEFAULT_BASE_URL) LiveSecondaryCatalog(dir, httpClient, clock) else null
+        if (baseUrl == DEFAULT_BASE_URL) LiveSecondaryCatalog(dir, httpClient, clock) else null,
+    private val tertiaryCatalog: LiveTertiaryCatalog? =
+        if (baseUrl == DEFAULT_BASE_URL) LiveTertiaryCatalog(dir, httpClient, clock) else null
 ) {
     private val channelsFile = File(dir, "directory_channels.json")
     private val matchesFile = File(dir, "directory_matches.json")
@@ -63,11 +65,22 @@ class LiveDirectoryRepository(
             val secondaryTask = secondaryCatalog?.let { catalog ->
                 async { catalog.loadChannels(force) }
             }
+            val tertiaryTask = tertiaryCatalog?.let { catalog ->
+                async { catalog.loadChannels(force) }
+            }
             val primary = primaryChannels(force)
             val secondary = secondaryTask?.await()
+            val tertiary = tertiaryTask?.await()
             val merged = withContext(Dispatchers.Default) {
-                LiveSecondaryCatalog.mergeChannels(primary.data, secondary)
+                val withSecondary = LiveSecondaryCatalog.mergeChannels(primary.data, secondary)
+                LiveTertiaryCatalog.mergeChannels(withSecondary, tertiary)
             }
+            android.util.Log.i(
+                "MultiFlixLiveDir",
+                "channels primary=${primary.data.size} secondary=${secondary?.size} tertiary=${tertiary?.size} merged=${merged.size} " +
+                    "link2=${merged.count { ch -> ch.providers.any { it.key == "secondary" } }} " +
+                    "link3=${merged.count { ch -> ch.providers.any { it.key == "tertiary" } }}"
+            )
             LiveDirectoryResult(
                 data = merged,
                 stale = primary.stale
@@ -184,12 +197,19 @@ class LiveDirectoryRepository(
     /** Streams of a provider; lazy channel pages are fetched only when needed. */
     suspend fun resolveStreams(provider: LiveProvider): List<LiveStream> {
         if (provider.playableStreams.isNotEmpty()) return provider.playableStreams
-        if (provider.lazyFeeds.isEmpty() || secondaryCatalog == null) return emptyList()
-        val catalog = secondaryCatalog
+        if (provider.lazyFeeds.isEmpty()) return emptyList()
+        val tertiary = provider.key == LIVE_PROVIDER_TERTIARY
+        if (tertiary && tertiaryCatalog == null) return emptyList()
+        if (!tertiary && secondaryCatalog == null) return emptyList()
         val resolved = coroutineScope {
             provider.lazyFeeds.map { feed ->
                 async {
-                    feed to catalog.resolveChannelOptions(feed.url)
+                    val options = if (tertiary) {
+                        tertiaryCatalog?.resolveChannelOptions(feed.url).orEmpty()
+                    } else {
+                        secondaryCatalog?.resolveChannelOptions(feed.url).orEmpty()
+                    }
+                    feed to options
                 }
             }.awaitAll()
         }

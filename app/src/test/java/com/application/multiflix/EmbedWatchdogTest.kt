@@ -1,7 +1,9 @@
 package com.application.multiflix
 
+import com.application.multiflix.playback.EMBED_WATCHDOG_CHALLENGE_MS
 import com.application.multiflix.playback.EMBED_WATCHDOG_MS
 import com.application.multiflix.playback.EmbedStatus
+import com.application.multiflix.playback.embedWatchdogTimeoutMs
 import com.application.multiflix.playback.embedHasPlaybackEvidence
 import com.application.multiflix.playback.embedWatchdogDue
 import com.application.multiflix.playback.isCloudflareChallengeUrl
@@ -49,5 +51,30 @@ class EmbedWatchdogTest {
         assertFalse(embedWatchdogDue(ready = true, hasEvidence = true, elapsedMs = 20_000L, dismissed = false))
         assertFalse(embedWatchdogDue(ready = false, hasEvidence = false, elapsedMs = 20_000L, dismissed = false))
         assertFalse(embedWatchdogDue(ready = true, hasEvidence = false, elapsedMs = 20_000L, dismissed = true))
+    }
+
+    @Test
+    fun watchdogGivesChallengeAndProtectedHostsLongerGrace() {
+        assertTrue(embedWatchdogTimeoutMs(challenge = false, protectedHost = false) == EMBED_WATCHDOG_MS)
+        assertTrue(embedWatchdogTimeoutMs(challenge = true, protectedHost = false) == EMBED_WATCHDOG_CHALLENGE_MS)
+        assertTrue(embedWatchdogTimeoutMs(challenge = false, protectedHost = true) == EMBED_WATCHDOG_CHALLENGE_MS)
+        assertFalse(
+            embedWatchdogDue(
+                ready = true,
+                hasEvidence = false,
+                elapsedMs = 20_000L,
+                dismissed = false,
+                timeoutMs = EMBED_WATCHDOG_CHALLENGE_MS
+            )
+        )
+        assertTrue(
+            embedWatchdogDue(
+                ready = true,
+                hasEvidence = false,
+                elapsedMs = EMBED_WATCHDOG_CHALLENGE_MS,
+                dismissed = false,
+                timeoutMs = EMBED_WATCHDOG_CHALLENGE_MS
+            )
+        )
     }
 }

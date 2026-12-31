@@ -1,6 +1,7 @@
 package com.application.multiflix.ui.components
 
 import com.application.multiflix.i18n.l
+import com.application.multiflix.i18n.localizeBadgeLabel
 import com.application.multiflix.i18n.localizeSourceCountLabel
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -591,7 +592,7 @@ fun PosterCard(
     focusRequester: FocusRequester? = null,
     onFocused: (() -> Unit)? = null
 ) {
-    val subtitle = metaOverride ?: listOfNotNull(
+    val subtitle = metaOverride ?: item.episodeLabel?.takeIf { it.isNotBlank() } ?: listOfNotNull(
         item.year?.toString(),
         when (item.type) {
             MediaType.SERIES -> l("Série", "Series")
@@ -607,7 +608,7 @@ fun PosterCard(
         modifier = modifier,
         onLongClick = onLongClick,
         rating = item.rating,
-        topBadge = item.badge,
+        topBadge = localizeBadgeLabel(item.badge),
         focusRequester = focusRequester,
         onFocused = onFocused
     )

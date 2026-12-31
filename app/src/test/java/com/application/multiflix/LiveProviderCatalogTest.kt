@@ -2,12 +2,14 @@ package com.application.multiflix
 
 import com.application.multiflix.data.live.LIVE_PROVIDER_PRIMARY
 import com.application.multiflix.data.live.LIVE_PROVIDER_SECONDARY
+import com.application.multiflix.data.live.LIVE_PROVIDER_TERTIARY
 import com.application.multiflix.data.live.LiveDirectoryChannel
 import com.application.multiflix.data.live.LiveDirectoryMatch
 import com.application.multiflix.data.live.LiveMatchStatus
 import com.application.multiflix.data.live.LiveProvider
 import com.application.multiflix.data.live.LiveSecondaryCatalog
 import com.application.multiflix.data.live.LiveStream
+import com.application.multiflix.data.live.LiveTertiaryCatalog
 import com.application.multiflix.data.live.LiveDirectoryRepository
 import com.application.multiflix.data.live.SecondaryChannel
 import com.application.multiflix.data.live.SecondaryEvent
@@ -203,6 +205,62 @@ class LiveProviderCatalogTest {
         )
         assertEquals(listOf("ESPN 4", "ESPN 4 · 2", "Stream 3"), streams.map { it.label })
         assertTrue(streams.none { it.label.contains("host", ignoreCase = true) })
+    }
+
+    @Test
+    fun tertiaryIndexListsChannelPagesAndPlayerOptionsUseDataUrl() {
+        val index = """
+            <html><body>
+              <a href="https://multicanaistv.bid/canais/">Todos</a>
+              <a href="https://multicanaistv.bid/canais/globo-sp/">Globo SP</a>
+              <a href="https://multicanaistv.bid/canais/axn-alternativo/">AXN Alternativo</a>
+              <a href="https://multicanaistv.bid/canais/globo-sp/">Globo SP</a>
+              <a href="/canais/cnn-brasil/">CNN Brasil</a>
+            </body></html>
+        """.trimIndent()
+        val channels = LiveTertiaryCatalog.parseIndex(index, "https://multicanaistv.bid")
+        assertEquals(listOf("globo-sp", "axn-alternativo", "cnn-brasil"), channels.map { it.slug })
+        assertTrue(channels.all { it.pageUrl.startsWith("https://multicanaistv.bid/canais/") })
+
+        val page = """
+            <div id="players">
+              <a href="javascript:void(0);" data-url="https://embedprime.lat/e/?canal=globosp">Opção 1</a>
+              <a data-url='https://rdcanais.pro/globosp'>Opção 2</a>
+              <a data-url="https://rdcanais.pro/globosp">Repetido</a>
+              <a data-url="http://insecure.example/globosp">Inseguro</a>
+              <a data-url="https://v1.rdembed.online/globosp">Bloqueado</a>
+            </div>
+        """.trimIndent()
+        val options = LiveTertiaryCatalog.parsePlayerOptions(page)
+        assertEquals(
+            listOf("https://embedprime.lat/e/?canal=globosp", "https://rdcanais.pro/globosp"),
+            options.map { it.url }
+        )
+    }
+
+    @Test
+    fun tertiaryMergeMatchesRegionsAliasesAndAlternateFeeds() {
+        val primary = listOf(
+            channel("globo", "Globo", listOf(LiveProvider(LIVE_PROVIDER_PRIMARY, listOf(LiveStream("Globo SP", "HD", "https://primary.example/globo"))))),
+            channel("globonews", "Globo News", listOf(LiveProvider(LIVE_PROVIDER_PRIMARY, listOf(LiveStream("Globo News", "HD", "https://primary.example/globonews"))))),
+            channel("cazetv", "Caze TV", listOf(LiveProvider(LIVE_PROVIDER_PRIMARY, listOf(LiveStream("Caze TV", "HD", "https://primary.example/cazetv")))))
+        )
+        val tertiary = listOf(
+            secondaryChannel("globo-sp", "Globo SP", "https://multicanaistv.bid/canais/globo-sp/"),
+            secondaryChannel("globo-rj-alt", "Globo RJ Alternativo", "https://multicanaistv.bid/canais/globo-rj-alternativo/"),
+            secondaryChannel("globo-news", "Globo News", "https://multicanaistv.bid/canais/globo-news/"),
+            secondaryChannel("cazetv", "CazeTV", "https://multicanaistv.bid/canais/cazetv/")
+        )
+        val merged = LiveTertiaryCatalog.mergeChannels(primary, tertiary)
+        val globo = merged.first { it.id == "globo" }
+        val link3 = globo.providers.last()
+        assertEquals(LIVE_PROVIDER_TERTIARY, link3.key)
+        assertEquals(listOf("Globo RJ Alternativo", "Globo SP"), link3.lazyFeeds.map { it.label }.sorted())
+        val news = merged.first { it.id == "globonews" }.providers.last()
+        assertEquals(listOf("Globo News"), news.lazyFeeds.map { it.label })
+        val caze = merged.first { it.id == "cazetv" }.providers.last()
+        assertEquals(listOf("CazeTV"), caze.lazyFeeds.map { it.label })
+        assertEquals("globo sao paulo", LiveTertiaryCatalog.matchKey("Globo SP"))
     }
 
     private fun channel(id: String, name: String, providers: List<LiveProvider>) = LiveDirectoryChannel(

@@ -27,14 +27,21 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -55,12 +62,14 @@ import com.application.multiflix.ui.components.EmptyState
 import com.application.multiflix.ui.components.ErrorState
 import com.application.multiflix.ui.components.LoadingState
 import com.application.multiflix.ui.components.PosterCard
+import com.application.multiflix.ui.components.ProvideNoAutoBringIntoView
 import com.application.multiflix.ui.components.SearchField
 import com.application.multiflix.ui.components.rememberHorizontalFocusWrap
 import com.application.multiflix.ui.components.rememberGridKeyModifier
 import com.application.multiflix.ui.components.SnackbarMessage
 import com.application.multiflix.ui.theme.MultiFlixColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val FILTER_YEARS = (2026 downTo 2000).toList()
 
@@ -85,8 +94,37 @@ fun CatalogScreen(
     val requesters = remember { mutableMapOf<String, FocusRequester>() }
     val sortFocusWrap = rememberHorizontalFocusWrap()
     val sortFocus = sortFocusWrap.requester(CatalogSort.entries.indexOf(state.sort).coerceAtLeast(0))
+    val scope = rememberCoroutineScope()
+    val serviceListState = rememberLazyListState()
+    val serviceWrap = rememberHorizontalFocusWrap(serviceListState)
+    val genreListState = rememberLazyListState()
+    val genreWrap = rememberHorizontalFocusWrap(genreListState)
+    val yearListState = rememberLazyListState()
+    val yearWrap = rememberHorizontalFocusWrap(yearListState)
+    var serviceFocusIndex by remember { mutableIntStateOf(0) }
+    var genreFocusIndex by remember { mutableIntStateOf(0) }
+    var yearFocusIndex by remember { mutableIntStateOf(0) }
+    val emptyActionFocus = remember { FocusRequester() }
+    var focusAfterFilter by remember { mutableStateOf(false) }
     var lastFocusedId by rememberSaveable { mutableStateOf<String?>(null) }
     var focusRequested by remember { mutableStateOf(false) }
+
+    fun focusSafely(requester: FocusRequester?): Boolean =
+        requester != null && runCatching { requester.requestFocus() }.isSuccess
+
+    fun focusServiceRow(): Boolean =
+        focusSafely(serviceWrap.requester(serviceFocusIndex.coerceIn(0, PlatformService.entries.size)))
+
+    fun focusYearRow(): Boolean =
+        focusSafely(yearWrap.requester(yearFocusIndex.coerceIn(0, FILTER_YEARS.size)))
+
+    fun focusGenreRow(): Boolean =
+        if (state.genres.isNotEmpty()) {
+            focusSafely(genreWrap.requester(genreFocusIndex.coerceIn(0, state.genres.size)))
+        } else {
+            focusYearRow()
+        }
+
     val gridKeyModifier = rememberGridKeyModifier(
         state = gridState,
         itemCount = state.items.size,
@@ -95,7 +133,8 @@ fun CatalogScreen(
             state.items.getOrNull(index)?.let { requesters[it.id] }?.let { requester ->
                 runCatching { requester.requestFocus() }.isSuccess
             } ?: false
-        }
+        },
+        onUpFromFirstRow = { if (canSearchOrFilter) focusYearRow() else false }
     )
 
     LaunchedEffect(state.isLoading, state.items.size) {
@@ -109,6 +148,28 @@ fun CatalogScreen(
                 if (!firstOk) runCatching { sortFocus.requestFocus() }
             }
             focusRequested = true
+        }
+    }
+
+    // After a genre/year filter is chosen, keep D-pad focus usable: move it to the first
+    // result card (or to the empty/error action) instead of losing focus with the chip.
+    LaunchedEffect(state.isLoading, state.items.size, state.selectedGenreSlug, state.selectedYear) {
+        if (!focusAfterFilter || state.isLoading) return@LaunchedEffect
+        focusAfterFilter = false
+        delay(180)
+        if (state.error != null) {
+            runCatching { emptyActionFocus.requestFocus() }
+            return@LaunchedEffect
+        }
+        if (state.items.isEmpty()) {
+            runCatching { emptyActionFocus.requestFocus() }
+            return@LaunchedEffect
+        }
+        runCatching { gridState.scrollToItem(0) }
+        delay(60)
+        val first = state.items.firstOrNull()?.let { requesters[it.id] }
+        if (first == null || !runCatching { first.requestFocus() }.isSuccess) {
+            runCatching { emptyActionFocus.requestFocus() }
         }
     }
 
@@ -205,12 +266,19 @@ fun CatalogScreen(
 
             // Service filter: lists only titles of the chosen streaming service (Filmes/Séries).
             if (canSearchOrFilter) {
-                val serviceListState = rememberLazyListState()
-                val serviceWrap = rememberHorizontalFocusWrap(serviceListState)
                 val serviceCount = 1 + PlatformService.entries.size
                 LazyRow(
                     state = serviceListState,
-                    modifier = Modifier.then(serviceWrap.wrapModifier(serviceCount)),
+                    modifier = Modifier
+                        .then(serviceWrap.wrapModifier(serviceCount))
+                        .onPreviewKeyEvent { event ->
+                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            if (event.key == Key.DirectionDown) {
+                                if (service != null) false
+                                else if (state.genres.isNotEmpty()) focusGenreRow()
+                                else focusYearRow()
+                            } else false
+                        },
                     contentPadding = PaddingValues(horizontal = 24.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -230,7 +298,10 @@ fun CatalogScreen(
                             selected = service == null,
                             onClick = { vm.setService(null) },
                             focusRequester = serviceWrap.requester(0),
-                            onFocusedChange = { serviceWrap.onFocusedChange(0, it) }
+                            onFocusedChange = {
+                                if (it) serviceFocusIndex = 0
+                                serviceWrap.onFocusedChange(0, it)
+                            }
                         )
                     }
                     items(PlatformService.entries.size, key = { "service:${PlatformService.entries[it].slug}" }) { index ->
@@ -241,19 +312,29 @@ fun CatalogScreen(
                             selected = service == option,
                             onClick = { vm.setService(option) },
                             focusRequester = serviceWrap.requester(chipIndex),
-                            onFocusedChange = { serviceWrap.onFocusedChange(chipIndex, it) }
+                            onFocusedChange = {
+                                if (it) serviceFocusIndex = chipIndex
+                                serviceWrap.onFocusedChange(chipIndex, it)
+                            }
                         )
                     }
                 }
             }
 
             if (canSearchOrFilter && service == null && state.genres.isNotEmpty()) {
-                val genreListState = rememberLazyListState()
-                val genreWrap = rememberHorizontalFocusWrap(genreListState)
                 val genreCount = 1 + state.genres.size
                 LazyRow(
                     state = genreListState,
-                    modifier = Modifier.then(genreWrap.wrapModifier(genreCount)),
+                    modifier = Modifier
+                        .then(genreWrap.wrapModifier(genreCount))
+                        .onPreviewKeyEvent { event ->
+                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            when (event.key) {
+                                Key.DirectionUp -> focusServiceRow()
+                                Key.DirectionDown -> focusYearRow()
+                                else -> false
+                            }
+                        },
                     contentPadding = PaddingValues(horizontal = 24.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -261,9 +342,17 @@ fun CatalogScreen(
                         AppChip(
                             text = l("Todos os gêneros", "All genres"),
                             selected = state.selectedGenreSlug == null,
-                            onClick = { if (state.selectedGenreSlug != null) vm.onGenreSelected(null) },
+                            onClick = {
+                                if (state.selectedGenreSlug != null) {
+                                    focusAfterFilter = true
+                                    vm.onGenreSelected(null)
+                                }
+                            },
                             focusRequester = genreWrap.requester(0),
-                            onFocusedChange = { genreWrap.onFocusedChange(0, it) }
+                            onFocusedChange = {
+                                if (it) genreFocusIndex = 0
+                                genreWrap.onFocusedChange(0, it)
+                            }
                         )
                     }
                     items(state.genres.size, key = { "genre:${state.genres[it].slug}" }) { index ->
@@ -272,21 +361,49 @@ fun CatalogScreen(
                         AppChip(
                             text = item.name,
                             selected = state.selectedGenreSlug == item.slug,
-                            onClick = { vm.onGenreSelected(item.slug) },
+                            onClick = {
+                                if (state.selectedGenreSlug != item.slug) {
+                                    focusAfterFilter = true
+                                    vm.onGenreSelected(item.slug)
+                                }
+                            },
                             focusRequester = genreWrap.requester(chipIndex),
-                            onFocusedChange = { genreWrap.onFocusedChange(chipIndex, it) }
+                            onFocusedChange = {
+                                if (it) genreFocusIndex = chipIndex
+                                genreWrap.onFocusedChange(chipIndex, it)
+                            }
                         )
                     }
                 }
             }
 
             if (canSearchOrFilter && service == null) {
-                val yearListState = rememberLazyListState()
-                val yearWrap = rememberHorizontalFocusWrap(yearListState)
                 val yearCount = 1 + FILTER_YEARS.size
                 LazyRow(
                     state = yearListState,
-                    modifier = Modifier.then(yearWrap.wrapModifier(yearCount)),
+                    modifier = Modifier
+                        .then(yearWrap.wrapModifier(yearCount))
+                        .onPreviewKeyEvent { event ->
+                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            when (event.key) {
+                                Key.DirectionUp ->
+                                    if (state.genres.isNotEmpty()) focusGenreRow() else focusServiceRow()
+                                Key.DirectionDown -> {
+                                    if (state.items.isEmpty()) {
+                                        false
+                                    } else {
+                                        scope.launch {
+                                            runCatching { gridState.scrollToItem(0) }
+                                            delay(60)
+                                            val first = state.items.firstOrNull()?.let { requesters[it.id] }
+                                            if (first != null) runCatching { first.requestFocus() }
+                                        }
+                                        true
+                                    }
+                                }
+                                else -> false
+                            }
+                        },
                     contentPadding = PaddingValues(horizontal = 24.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -294,9 +411,17 @@ fun CatalogScreen(
                         AppChip(
                             text = l("Todos os anos", "All years"),
                             selected = state.selectedYear == null,
-                            onClick = { if (state.selectedYear != null) vm.onYearSelected(null) },
+                            onClick = {
+                                if (state.selectedYear != null) {
+                                    focusAfterFilter = true
+                                    vm.onYearSelected(null)
+                                }
+                            },
                             focusRequester = yearWrap.requester(0),
-                            onFocusedChange = { yearWrap.onFocusedChange(0, it) }
+                            onFocusedChange = {
+                                if (it) yearFocusIndex = 0
+                                yearWrap.onFocusedChange(0, it)
+                            }
                         )
                     }
                     items(FILTER_YEARS.size, key = { "year:${FILTER_YEARS[it]}" }) { index ->
@@ -305,9 +430,15 @@ fun CatalogScreen(
                         AppChip(
                             text = year.toString(),
                             selected = state.selectedYear == year,
-                            onClick = { vm.onYearSelected(year) },
+                            onClick = {
+                                focusAfterFilter = true
+                                vm.onYearSelected(year)
+                            },
                             focusRequester = yearWrap.requester(chipIndex),
-                            onFocusedChange = { yearWrap.onFocusedChange(chipIndex, it) }
+                            onFocusedChange = {
+                                if (it) yearFocusIndex = chipIndex
+                                yearWrap.onFocusedChange(chipIndex, it)
+                            }
                         )
                     }
                 }
@@ -330,7 +461,8 @@ fun CatalogScreen(
                                     "Could not load the service catalog"
                                 ),
                                 message = state.error ?: "",
-                                onRetry = vm::retryService
+                                onRetry = vm::retryService,
+                                retryFocusRequester = emptyActionFocus
                             )
                             state.serviceItems.isEmpty() -> {
                                 val hasQuery = state.query.isNotBlank()
@@ -368,7 +500,8 @@ fun CatalogScreen(
                     state.error != null -> ErrorState(
                         title = l("Não foi possível carregar o catálogo", "Could not load the catalog"),
                         message = state.error ?: "",
-                        onRetry = vm::retry
+                        onRetry = vm::retry,
+                        retryFocusRequester = emptyActionFocus
                     )
                     state.items.isEmpty() -> {
                         val hasQuery = state.query.isNotBlank()
@@ -401,39 +534,46 @@ fun CatalogScreen(
                                 else -> null
                             },
                             onAction = when {
-                                hasQuery -> vm::clearQuery
-                                hasFilter -> vm::clearFilters
+                                hasQuery -> {
+                                    { focusAfterFilter = true; vm.clearQuery() }
+                                }
+                                hasFilter -> {
+                                    { focusAfterFilter = true; vm.clearFilters() }
+                                }
                                 state.hasMore -> vm::loadNextPage
                                 else -> null
-                            }
+                            },
+                            actionFocusRequester = emptyActionFocus
                         )
                     }
                     else -> {
-                        LazyVerticalGrid(
-                            columns = GridCells.Adaptive(minSize = 128.dp),
-                            state = gridState,
-                            modifier = Modifier.fillMaxSize().then(gridKeyModifier),
-                            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 24.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            itemsIndexed(state.items, key = { _, item -> item.id }) { _, item ->
-                                val requester = requesters.getOrPut(item.id) { FocusRequester() }
-                                PosterCard(
-                                    item = item,
-                                    onClick = { onItemClick(item) },
-                                    onLongClick = { vm.toggleWatchlist(item) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    focusRequester = requester,
-                                    onFocused = { lastFocusedId = item.id }
-                                )
-                            }
-                            item(key = "footer", span = { GridItemSpan(maxLineSpan) }) {
-                                CatalogFooter(
-                                    state = state,
-                                    onLoadMore = vm::loadNextPage,
-                                    onRetryLoadMore = vm::retryLoadMore
-                                )
+                        ProvideNoAutoBringIntoView {
+                            LazyVerticalGrid(
+                                columns = GridCells.Adaptive(minSize = 128.dp),
+                                state = gridState,
+                                modifier = Modifier.fillMaxSize().then(gridKeyModifier),
+                                contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 24.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                itemsIndexed(state.items, key = { _, item -> item.id }) { _, item ->
+                                    val requester = requesters.getOrPut(item.id) { FocusRequester() }
+                                    PosterCard(
+                                        item = item,
+                                        onClick = { onItemClick(item) },
+                                        onLongClick = { vm.toggleWatchlist(item) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        focusRequester = requester,
+                                        onFocused = { lastFocusedId = item.id }
+                                    )
+                                }
+                                item(key = "footer", span = { GridItemSpan(maxLineSpan) }) {
+                                    CatalogFooter(
+                                        state = state,
+                                        onLoadMore = vm::loadNextPage,
+                                        onRetryLoadMore = vm::retryLoadMore
+                                    )
+                                }
                             }
                         }
                     }
@@ -512,24 +652,26 @@ private fun ServiceCatalogGrid(
             } ?: false
         }
     )
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 128.dp),
-        state = gridState,
-        modifier = Modifier.fillMaxSize().then(gridKeyModifier),
-        contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        itemsIndexed(items, key = { _, item -> item.id }) { _, item ->
-            val requester = requesters.getOrPut(item.id) { FocusRequester() }
-            PosterCard(
-                item = item,
-                onClick = { onItemClick(item) },
-                onLongClick = { onLongClick(item) },
-                modifier = Modifier.fillMaxWidth(),
-                focusRequester = requester,
-                onFocused = { focusedId = item.id }
-            )
+    ProvideNoAutoBringIntoView {
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 128.dp),
+            state = gridState,
+            modifier = Modifier.fillMaxSize().then(gridKeyModifier),
+            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            itemsIndexed(items, key = { _, item -> item.id }) { _, item ->
+                val requester = requesters.getOrPut(item.id) { FocusRequester() }
+                PosterCard(
+                    item = item,
+                    onClick = { onItemClick(item) },
+                    onLongClick = { onLongClick(item) },
+                    modifier = Modifier.fillMaxWidth(),
+                    focusRequester = requester,
+                    onFocused = { focusedId = item.id }
+                )
+            }
         }
     }
 }

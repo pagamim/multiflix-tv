@@ -244,6 +244,103 @@ class SupabaseAuthApi(
         }
     }
 
+    suspend fun getUser(accessToken: String): ApiResult<AuthUserDto> {
+        val req = Request.Builder()
+            .url(base + "/auth/v1/user")
+            .header("apikey", publishableKey)
+            .header("Authorization", "Bearer $accessToken")
+            .header("Accept", "application/json")
+            .get()
+            .build()
+        return when (val res = execute(req)) {
+            is ApiResult.Err -> res
+            is ApiResult.Ok -> {
+                val (status, text) = res.value
+                if (status !in 200..299) ApiResult.Err(errorMessage(status, text), status)
+                else runCatching { json.decodeFromString<AuthUserDto>(text) }
+                    .fold({ ApiResult.Ok(it) }, { ApiResult.Err("Resposta de utilizador inválida. / Invalid user response.", status) })
+            }
+        }
+    }
+
+    suspend fun updateDeviceMetadata(
+        accessToken: String,
+        activeDeviceHash: String,
+        activeDeviceName: String
+    ): ApiResult<AuthUserDto> {
+        val body = buildString {
+            append("{\"data\":{\"active_device_hash\":").append(JsonPrimitive(activeDeviceHash))
+            append(",\"active_device_name\":").append(JsonPrimitive(activeDeviceName))
+            append("}}")
+        }
+        val req = Request.Builder()
+            .url(base + "/auth/v1/user")
+            .header("apikey", publishableKey)
+            .header("Authorization", "Bearer $accessToken")
+            .header("Accept", "application/json")
+            .put(body.toRequestBody(jsonMedia))
+            .build()
+        return when (val res = execute(req)) {
+            is ApiResult.Err -> res
+            is ApiResult.Ok -> {
+                val (status, text) = res.value
+                if (status !in 200..299) ApiResult.Err(errorMessage(status, text), status)
+                else runCatching { json.decodeFromString<AuthUserDto>(text) }
+                    .fold({ ApiResult.Ok(it) }, { ApiResult.Err("Resposta de utilizador inválida. / Invalid user response.", status) })
+            }
+        }
+    }
+
+    /** Claims this device as the only active device for the signed-in account. */
+    suspend fun claimDeviceSession(
+        deviceId: String,
+        deviceName: String,
+        accessToken: String,
+        takeover: Boolean = false
+    ): ApiResult<DeviceSessionDto> {
+        val body = buildString {
+            append("{\"p_device_id\":").append(JsonPrimitive(deviceId))
+            append(",\"p_device_name\":").append(JsonPrimitive(deviceName))
+            append(",\"p_takeover\":").append(if (takeover) "true" else "false")
+            append("}")
+        }
+        val req = Request.Builder()
+            .url(base + "/rest/v1/rpc/device_session_claim")
+            .header("apikey", publishableKey)
+            .header("Authorization", "Bearer $accessToken")
+            .header("Accept", "application/json")
+            .post(body.toRequestBody(jsonMedia))
+            .build()
+        return when (val res = execute(req)) {
+            is ApiResult.Err -> res
+            is ApiResult.Ok -> {
+                val (status, text) = res.value
+                if (status !in 200..299) ApiResult.Err(errorMessage(status, text), status)
+                else runCatching { json.decodeFromString<DeviceSessionDto>(text) }
+                    .fold({ ApiResult.Ok(it) }, { ApiResult.Err("Resposta de dispositivo inválida. / Invalid device response.", status) })
+            }
+        }
+    }
+
+    /** Frees the active-device slot on sign-out (best effort). */
+    suspend fun releaseDeviceSession(deviceId: String, accessToken: String): ApiResult<Unit> {
+        val body = "{\"p_device_id\":${JsonPrimitive(deviceId)}}"
+        val req = Request.Builder()
+            .url(base + "/rest/v1/rpc/device_session_release")
+            .header("apikey", publishableKey)
+            .header("Authorization", "Bearer $accessToken")
+            .header("Accept", "application/json")
+            .post(body.toRequestBody(jsonMedia))
+            .build()
+        return when (val res = execute(req)) {
+            is ApiResult.Err -> res
+            is ApiResult.Ok -> {
+                val (status, text) = res.value
+                if (status !in 200..299) ApiResult.Err(errorMessage(status, text), status) else ApiResult.Ok(Unit)
+            }
+        }
+    }
+
     suspend fun plans(): ApiResult<List<PlanDto>> {
         val req = Request.Builder()
             .url(base + "/rest/v1/plans?select=code,name,duration_days,price_brl_cents,price_eur_cents,recurring,active&active=eq.true&order=duration_days.asc")

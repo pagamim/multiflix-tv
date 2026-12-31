@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
+import java.security.MessageDigest
 
 sealed interface AuthState {
     data object Loading : AuthState
@@ -20,7 +21,9 @@ sealed interface AuthState {
         val loggedIn: Boolean,
         val email: String?,
         val entitlement: EntitlementSnapshot,
-        val notice: String? = null
+        val notice: String? = null,
+        val deviceBlocked: Boolean = false,
+        val activeDeviceName: String? = null
     ) : AuthState
 }
 
@@ -99,15 +102,60 @@ class AuthRepository(
         fetchEntitlement(loaded)
     }
 
+    private fun deviceName(): String =
+        "${Build.MANUFACTURER} ${Build.MODEL}".trim().ifBlank { "Android TV" }.take(120)
+
+    /**
+     * Enforces one active device per account. Uses the server RPC when deployed; when it is
+     * missing, falls back to the account's Supabase user metadata (server-side, shared by all
+     * devices of the same account). Network failures never block access.
+     */
+    private fun deviceHash(): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(deviceId.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+    }
+
+    private suspend fun claimDeviceGate(sessionNow: AuthSession, takeover: Boolean): ApiResult<Pair<Boolean, String?>> {
+        when (val gate = api.claimDeviceSession(deviceId, deviceName(), sessionNow.accessToken, takeover)) {
+            is ApiResult.Ok -> return ApiResult.Ok(gate.value.blocked to gate.value.activeDeviceName)
+            is ApiResult.Err -> if (gate.status != null && gate.status !in 400..404) return ApiResult.Err(gate.message, gate.status)
+        }
+        val hash = deviceHash()
+        val user = when (val res = api.getUser(sessionNow.accessToken)) {
+            is ApiResult.Ok -> res.value
+            is ApiResult.Err -> return res
+        }
+        val meta = user.userMetadata
+        val activeHash = meta?.activeDeviceHash.orEmpty()
+        if (activeHash.isBlank() || activeHash == hash || takeover) {
+            if (activeHash != hash || meta?.activeDeviceName != deviceName()) {
+                api.updateDeviceMetadata(sessionNow.accessToken, hash, deviceName())
+            }
+            return ApiResult.Ok(false to null)
+        }
+        return ApiResult.Ok(true to meta?.activeDeviceName)
+    }
+
+    private suspend fun fetchDeviceGate(sessionNow: AuthSession?): Pair<Boolean, String?> {
+        if (sessionNow == null) return false to null
+        return when (val gate = claimDeviceGate(sessionNow, takeover = false)) {
+            is ApiResult.Ok -> gate.value
+            is ApiResult.Err -> false to null
+        }
+    }
+
     private suspend fun fetchEntitlement(sessionNow: AuthSession?) {
         when (val res = api.entitlement(deviceId, sessionNow?.accessToken)) {
             is ApiResult.Ok -> {
                 storage.saveEntitlement(res.value, System.currentTimeMillis())
+                val (blocked, activeName) = fetchDeviceGate(sessionNow)
                 _state.value = AuthState.Ready(
                     loggedIn = sessionNow != null,
                     email = sessionNow?.email,
                     entitlement = snapshotFromDto(res.value, sessionNow, fromCache = false),
-                    notice = null
+                    notice = null,
+                    deviceBlocked = blocked,
+                    activeDeviceName = activeName
                 )
             }
             is ApiResult.Err -> {
@@ -219,11 +267,38 @@ class AuthRepository(
 
     suspend fun signOut() {
         val current = session
-        if (current != null) runCatching { api.logout(current.accessToken) }
+        if (current != null) {
+            val released = runCatching { api.releaseDeviceSession(deviceId, current.accessToken) }.getOrNull()
+            if (released !is ApiResult.Ok) {
+                runCatching {
+                    val hash = deviceHash()
+                    val user = (api.getUser(current.accessToken) as? ApiResult.Ok)?.value
+                    if (user?.userMetadata?.activeDeviceHash == hash) {
+                        api.updateDeviceMetadata(current.accessToken, "", "")
+                    }
+                }
+            }
+            runCatching { api.logout(current.accessToken) }
+        }
         mutex.withLock {
             storage.clearSession()
             session = null
             fetchEntitlement(null)
+        }
+    }
+
+    /** Retries the device gate; with [takeover] this device becomes the active one. */
+    suspend fun claimDevice(takeover: Boolean): AuthActionResult {
+        return mutex.withLock {
+            val current = session ?: return@withLock AuthActionResult.Err(l("Sessão não iniciada.", "Not signed in."))
+            when (val gate = claimDeviceGate(current, takeover)) {
+                is ApiResult.Err -> AuthActionResult.Err(gate.message)
+                is ApiResult.Ok -> {
+                    fetchEntitlement(current)
+                    if (gate.value.first) AuthActionResult.Err(l("Conta em uso noutro aparelho.", "Account in use on another device."))
+                    else AuthActionResult.Ok
+                }
+            }
         }
     }
 

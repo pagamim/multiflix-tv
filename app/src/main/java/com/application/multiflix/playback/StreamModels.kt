@@ -271,6 +271,12 @@ internal fun allowsAutoStartTap(embedUrl: String): Boolean {
 /** A provider player that shows no playback evidence for this long gets the warning card. */
 internal const val EMBED_WATCHDOG_MS = 13_000L
 
+/** Longer grace for providers with Cloudflare/Turnstile: the user needs time to solve it. */
+internal const val EMBED_WATCHDOG_CHALLENGE_MS = 45_000L
+
+internal fun embedWatchdogTimeoutMs(challenge: Boolean, protectedHost: Boolean): Long =
+    if (challenge || protectedHost) EMBED_WATCHDOG_CHALLENGE_MS else EMBED_WATCHDOG_MS
+
 /**
  * True when the provider player reported the main video playing or real progress (position > 0).
  * A status paused at 0:00 only means the player loaded its duration; the video never started.
@@ -283,8 +289,9 @@ internal fun embedWatchdogDue(
     ready: Boolean,
     hasEvidence: Boolean,
     elapsedMs: Long,
-    dismissed: Boolean
-): Boolean = ready && !hasEvidence && !dismissed && elapsedMs >= EMBED_WATCHDOG_MS
+    dismissed: Boolean,
+    timeoutMs: Long = EMBED_WATCHDOG_MS
+): Boolean = ready && !hasEvidence && !dismissed && elapsedMs >= timeoutMs
 
 /**
  * Read-only Cloudflare challenge detection from the request URL (host and path only; the

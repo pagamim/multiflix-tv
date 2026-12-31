@@ -99,7 +99,7 @@ fun AuthGate() {
     BackHandler(enabled = routes.isNotEmpty()) { back() }
 
     val ready = state as? AuthState.Ready
-    val hasAccess = ready?.entitlement?.hasAccess == true
+    val hasAccess = ready?.entitlement?.hasAccess == true && ready.deviceBlocked != true
     var settingsOpenRequest by remember { mutableStateOf(0) }
     var isPlayingFullscreen by remember { mutableStateOf(false) }
     var trialPopupEmail by remember { mutableStateOf<String?>(null) }
@@ -133,14 +133,14 @@ fun AuthGate() {
         val s = state as? AuthState.Ready ?: return@LaunchedEffect
         val email = s.email?.trim()?.lowercase().orEmpty()
         val e = s.entitlement
-        if (!s.loggedIn || email.isBlank() || e.isAdmin || e.subscriptionActive) return@LaunchedEffect
+        if (!s.loggedIn || s.deviceBlocked || email.isBlank() || e.isAdmin || e.subscriptionActive) return@LaunchedEffect
         if (!container.preferences.hasShownLoginTrialPopup(email)) {
             container.preferences.markLoginTrialPopupShown(email)
             trialPopupEmail = email
         }
     }
 
-    val showSubscriptionWarning = ready?.loggedIn == true &&
+    val showSubscriptionWarning = ready?.loggedIn == true && ready.deviceBlocked != true &&
         routes.isEmpty() && !isPlayingFullscreen &&
         SubscriptionAlerts.shouldShowWarning(
             active = entitlement?.subscriptionActive == true,
@@ -154,7 +154,14 @@ fun AuthGate() {
             AuthState.Loading -> LoadingScreen()
             is AuthState.Error -> ErrorScreen(s.message, onRetry = repo::retry)
             is AuthState.Ready -> {
-                if (hasAccess) {
+                if (s.deviceBlocked) {
+                    DeviceBlockedScreen(
+                        state = s,
+                        onTakeover = { scope.launch { repo.claimDevice(takeover = true) } },
+                        onRetry = repo::refreshEntitlement,
+                        onLogout = { scope.launch { repo.signOut() } }
+                    )
+                } else if (hasAccess) {
                     val accountLabel = accountLabel(s)
                     MultiFlixRoot(
                         accountLabel = accountLabel,
@@ -263,6 +270,82 @@ fun AuthGate() {
             }
         }
     }
+}
+
+@Composable
+private fun DeviceBlockedScreen(
+    state: AuthState.Ready,
+    onTakeover: () -> Unit,
+    onRetry: () -> Unit,
+    onLogout: () -> Unit
+) {
+    val firstFocus = remember { FocusRequester() }
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 640.dp)
+                .fillMaxWidth()
+                .padding(28.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(MultiFlixColors.Surface)
+                .border(1.dp, MultiFlixColors.Outline, RoundedCornerShape(18.dp))
+                .padding(26.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            AppText(text = "MultiFlix-dev", size = 26.sp, weight = FontWeight.Black)
+            AppText(
+                text = l("Conta em uso noutro aparelho", "Account in use on another device"),
+                size = 18.sp,
+                weight = FontWeight.Bold,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+            AppText(
+                text = l(
+                    "Esta conta só pode estar ativa num aparelho de cada vez. Para continuar aqui, use “Continuar neste aparelho” — o outro aparelho perde o acesso.",
+                    "This account can only be active on one device at a time. To continue here, use “Continue on this device” — the other device loses access."
+                ),
+                size = 13.sp,
+                color = MultiFlixColors.TextSecondary,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                lineHeight = 19.sp
+            )
+            state.email?.let { email ->
+                AppText(text = email, size = 12.sp, color = MultiFlixColors.TextMuted)
+            }
+            state.activeDeviceName?.takeIf { it.isNotBlank() }?.let { name ->
+                AppText(
+                    text = l("Aparelho ativo: ", "Active device: ") + name,
+                    size = 12.sp,
+                    color = MultiFlixColors.TextMuted
+                )
+            }
+            WrapRow(count = 3, horizontalArrangement = Arrangement.spacedBy(10.dp)) { wrap ->
+                AppButton(
+                    text = l("Continuar neste aparelho", "Continue on this device"),
+                    onClick = onTakeover,
+                    style = ButtonStyle.PRIMARY,
+                    focusRequester = wrap.requester(0, firstFocus),
+                    onFocusedChange = { wrap.onFocusedChange(0, it) }
+                )
+                AppButton(
+                    text = l("Tentar novamente", "Try again"),
+                    onClick = onRetry,
+                    style = ButtonStyle.SECONDARY,
+                    focusRequester = wrap.requester(1),
+                    onFocusedChange = { wrap.onFocusedChange(1, it) }
+                )
+                AppButton(
+                    text = l("Sair", "Sign out"),
+                    onClick = onLogout,
+                    style = ButtonStyle.DANGER,
+                    focusRequester = wrap.requester(2),
+                    onFocusedChange = { wrap.onFocusedChange(2, it) }
+                )
+            }
+        }
+    }
+    FocusOnEnter(firstFocus, delayMs = 180)
 }
 
 private fun accountLabel(state: AuthState.Ready): String {

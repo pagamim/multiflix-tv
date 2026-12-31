@@ -27,7 +27,9 @@ data class MediaItem(
     val releaseDate: String? = null,
     val durationMinutes: Int? = null,
     /** Only values exposed by the source, such as "Novo" or "Destaque". */
-    val badge: String? = null
+    val badge: String? = null,
+    /** Optional line shown instead of year/type for episode tiles, e.g. "T6 E10". */
+    val episodeLabel: String? = null
 )
 
 @Serializable

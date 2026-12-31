@@ -144,6 +144,7 @@ class LiveSecondaryCatalog(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                android.util.Log.w("MultiFlixLiveSec", "channels load failed: ${e.javaClass.simpleName}: ${e.message}")
                 channelsCache ?: runCatching {
                     if (channelsFile.exists()) {
                         JsonCodec.json.decodeFromString<List<SecondaryChannel>>(channelsFile.readText(Charsets.UTF_8))
@@ -294,7 +295,7 @@ class LiveSecondaryCatalog(
     }
 
     companion object {
-        private const val DEFAULT_BASE_URL = "https://multicanais.im"
+        private const val DEFAULT_BASE_URL = "https://multicanaishd.ad"
         private const val USER_AGENT = "multiflix-tv/1.1"
         private const val CHANNELS_TTL_MS = 10L * 60L * 1000L
         private const val EVENTS_TTL_MS = 3L * 60L * 1000L
@@ -437,7 +438,7 @@ class LiveSecondaryCatalog(
                 .replace(WHITESPACE_REGEX, " ")
         }
 
-        private val regionTokens: Set<String> = setOf(
+        internal val regionTokens: Set<String> = setOf(
             "ac", "al", "am", "ap", "ba", "ce", "df", "es", "go", "ma", "mg", "ms", "mt",
             "pa", "pb", "pe", "pi", "pr", "rj", "rn", "ro", "rr", "rs", "sc", "se", "sp", "to",
             "acre", "alagoas", "amapa", "amazonas", "bahia", "ceara", "distrito federal",

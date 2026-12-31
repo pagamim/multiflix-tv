@@ -15,6 +15,8 @@ import org.jsoup.nodes.Element
 
 object HomeParser {
     private val bgRegex = Regex("--bg\\s*:\\s*url\\(\\s*['\"]?([^'\")]+)['\"]?\\s*\\)")
+    private val dateOnlyRegex = Regex("""\b\d{1,2}/\d{1,2}/\d{2,4}\b""")
+    private const val EPISODES_ROW_ID = "source:ultimos-episodios"
 
     fun parse(baseUrl: HttpUrl, html: String): HomeData {
         val doc = Jsoup.parse(html, baseUrl.toString())
@@ -71,33 +73,59 @@ object HomeParser {
             "series-online" -> HomeRowIds.SERIES
             else -> "source:${ParseUtil.slugify(heading)}"
         }
-        val cards = section.select("article.mcard").mapNotNull { parseCard(it, baseUrl) }.distinctBy { it.id }
+        val episodeRow = id == EPISODES_ROW_ID || section.select("article.mcard-ep").isNotEmpty()
+        val cards = section.select("article.mcard")
+            .mapNotNull { parseCard(it, baseUrl, episodeRow) }
+            .distinctBy { it.id }
         return HomeRow(id = id, title = heading, items = cards)
     }
 
-    private fun parseCard(card: Element, baseUrl: HttpUrl): MediaItem? {
+    private fun parseCard(card: Element, baseUrl: HttpUrl, episodeRow: Boolean = false): MediaItem? {
         val link = card.selectFirst(".mcard-link") ?: card.selectFirst("a[href]") ?: return null
         val href = link.absUrl("href").ifBlank { link.attr("href") }
         val path = SourceUrl.canonicalPath(baseUrl, href) ?: return null
         val img = card.selectFirst(".mcard-img img")
-        val title = ParseUtil.cleanText(card.selectFirst(".mcard-title")?.text())
+        val rawTitle = ParseUtil.cleanText(card.selectFirst(".mcard-title")?.text())
             ?: ParseUtil.cleanText(img?.attr("alt"))
             ?: return null
-        val sub = card.selectFirst(".mcard-sub")?.text().orEmpty()
-        val year = ParseUtil.parseYear(sub)
+        val subs = card.select(".mcard-sub").mapNotNull { ParseUtil.cleanText(it.text()) }
+            .filter { it.isNotBlank() }
+        val sub = subs.firstOrNull().orEmpty()
+        val dateText = subs.firstOrNull { dateOnlyRegex.containsMatchIn(it) }
+        val year = ParseUtil.parseYear(dateText ?: sub)
         val genreText = sub.substringAfter("·", "").trim()
-        val genres = if (genreText.isNotEmpty()) listOf(genreText) else emptyList()
+        val genres = if (!episodeRow && genreText.isNotEmpty()) listOf(genreText) else emptyList()
         val typeText = card.selectFirst(".mcard-type")?.text()
-        val type = typeFromTextOrPath(typeText, path)
+        val type = if (episodeRow) MediaType.SERIES else typeFromTextOrPath(typeText, path)
         val rating = ParseUtil.parseRating(card.selectFirst(".mcard-rate")?.text())
         val badge = when {
             card.selectFirst(".mnew") != null -> "Novo"
             card.selectFirst(".mfeat") != null -> "Destaque"
             else -> null
         }
+        if (episodeRow) {
+            val seriesName = subs.firstOrNull { it != dateText && !dateOnlyRegex.containsMatchIn(it) }
+                ?: ParseUtil.cleanText(img?.attr("alt"))?.substringBefore(":")?.takeIf { it.isNotBlank() }
+            val episodeLabel = ParseUtil.cleanText(card.selectFirst(".mcard-badge")?.text())
+                ?.takeIf { it.isNotBlank() }
+                ?: rawTitle
+            return MediaItem(
+                id = path,
+                title = seriesName ?: rawTitle,
+                type = MediaType.SERIES,
+                url = SourceUrl.absolute(baseUrl, path).orEmpty(),
+                posterUrl = ParseUtil.imageUrl(img, baseUrl),
+                year = year,
+                rating = rating,
+                genres = emptyList(),
+                releaseDate = dateText?.let { ParseUtil.parseDateToIso(it) },
+                badge = badge,
+                episodeLabel = episodeLabel
+            )
+        }
         return MediaItem(
             id = path,
-            title = title,
+            title = rawTitle,
             type = type,
             url = SourceUrl.absolute(baseUrl, path).orEmpty(),
             posterUrl = ParseUtil.imageUrl(img, baseUrl),

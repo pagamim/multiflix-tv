@@ -104,6 +104,7 @@ data class LiveEmbedItem(
 
 internal const val LIVE_PROVIDER_PRIMARY = "primary"
 internal const val LIVE_PROVIDER_SECONDARY = "secondary"
+internal const val LIVE_PROVIDER_TERTIARY = "tertiary"
 
 fun liveChannelCategories(channels: List<LiveDirectoryChannel>): List<String> {
     val preferred = listOf(

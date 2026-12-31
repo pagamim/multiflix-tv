@@ -8,6 +8,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -79,16 +81,18 @@ fun AppDialog(
             usePlatformDefaultWidth = false
         )
     ) {
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color(0xE605070C))
                 .padding(24.dp),
             contentAlignment = Alignment.Center
         ) {
+            val maxDialogHeight = maxHeight
             Column(
                 modifier = Modifier
                     .width(maxWidth)
+                    .heightIn(max = maxDialogHeight)
                     .clip(RoundedCornerShape(18.dp))
                     .background(MultiFlixColors.SurfaceHigh)
                     .border(1.dp, MultiFlixColors.Outline, RoundedCornerShape(18.dp))

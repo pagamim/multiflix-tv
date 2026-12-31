@@ -38,11 +38,13 @@ fun rememberGridKeyModifier(
     state: LazyGridState,
     itemCount: Int,
     focusedIndex: () -> Int?,
-    focusIndex: (Int) -> Boolean
+    focusIndex: (Int) -> Boolean,
+    onUpFromFirstRow: (() -> Boolean)? = null
 ): Modifier {
     val scope = rememberCoroutineScope()
     val latestFocusedIndex by rememberUpdatedState(focusedIndex)
     val latestFocusIndex by rememberUpdatedState(focusIndex)
+    val latestOnUpFromFirstRow by rememberUpdatedState(onUpFromFirstRow)
     val moving = remember { mutableStateOf(false) }
 
     return remember(state, itemCount) {
@@ -75,7 +77,9 @@ fun rememberGridKeyModifier(
                 Key.DirectionLeft -> current.column == 0
                 Key.DirectionRight -> current.column >= lastColumnInRow
                 Key.DirectionUp -> {
-                    if (current.row <= 0) return@onPreviewKeyEvent false
+                    if (current.row <= 0) {
+                        return@onPreviewKeyEvent latestOnUpFromFirstRow?.invoke() == true
+                    }
                     val target = index - spanCount
                     if (target < 0) return@onPreviewKeyEvent false
                     val spacing = info.mainAxisItemSpacing
