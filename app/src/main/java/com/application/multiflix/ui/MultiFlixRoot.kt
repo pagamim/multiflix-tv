@@ -3,6 +3,7 @@ package com.application.multiflix.ui
 import com.application.multiflix.BuildConfig
 import com.application.multiflix.update.AppChangelog
 import com.application.multiflix.update.ChangelogAction
+import com.application.multiflix.update.ChangelogItem
 import com.application.multiflix.update.ReleaseNote
 import com.application.multiflix.update.UpdateState
 import com.application.multiflix.update.changelogAction
@@ -34,6 +35,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -55,6 +57,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +74,7 @@ import com.application.multiflix.R
 import com.application.multiflix.core.userMessage
 import com.application.multiflix.data.live.EpgProgramme
 import com.application.multiflix.data.live.LiveChannel
+import com.application.multiflix.data.live.LiveEmbedItem
 import com.application.multiflix.data.live.LiveSection
 import com.application.multiflix.domain.model.Collection
 import com.application.multiflix.domain.model.Genre
@@ -85,6 +93,8 @@ import com.application.multiflix.ui.details.DetailsScreen
 import com.application.multiflix.ui.genres.GenresScreen
 import com.application.multiflix.ui.home.HomeScreen
 import com.application.multiflix.ui.home.HomeRowUi
+import com.application.multiflix.ui.live.EmbedPlayerScreen
+import com.application.multiflix.ui.live.LiveDirectoryListScreen
 import com.application.multiflix.ui.live.LiveHubScreen
 import com.application.multiflix.ui.live.LiveListScreen
 import com.application.multiflix.ui.live.LivePlayerScreen
@@ -145,6 +155,10 @@ sealed interface Screen {
         val channels: List<LiveChannel>,
         val startIndex: Int,
         val epg: Map<String, List<EpgProgramme>>
+    ) : Screen
+    data class EmbedPlayer(
+        val items: List<LiveEmbedItem>,
+        val startIndex: Int
     ) : Screen
     data object Settings : Screen
     data class InAppPlayer(val action: PlaybackAction.OpenSourcePage) : Screen
@@ -275,7 +289,7 @@ fun MultiFlixRoot() {
 
     val current = stack.last()
     val isFullscreen = current.screen is Screen.InAppPlayer || current.screen is Screen.NativePlayer ||
-        current.screen is Screen.LivePlayer
+        current.screen is Screen.LivePlayer || current.screen is Screen.EmbedPlayer
 
     fun navigate(screen: Screen) {
         val id = nextEntryId
@@ -464,16 +478,30 @@ fun MultiFlixRoot() {
                                 Screen.LiveHub -> LiveHubScreen(
                                     onOpenSection = { navigate(Screen.LiveList(it)) }
                                 )
-                                is Screen.LiveList -> LiveListScreen(
-                                    section = screen.section,
-                                    onPlay = { channels, startIndex, epg ->
-                                        navigate(Screen.LivePlayer(channels, startIndex, epg))
-                                    }
-                                )
+                                is Screen.LiveList -> if (screen.section == LiveSection.PORTUGAL) {
+                                    LiveListScreen(
+                                        section = screen.section,
+                                        onPlay = { channels, startIndex, epg ->
+                                            navigate(Screen.LivePlayer(channels, startIndex, epg))
+                                        }
+                                    )
+                                } else {
+                                    LiveDirectoryListScreen(
+                                        section = screen.section,
+                                        onPlay = { items, startIndex ->
+                                            navigate(Screen.EmbedPlayer(items, startIndex))
+                                        }
+                                    )
+                                }
                                 is Screen.LivePlayer -> LivePlayerScreen(
                                     channels = screen.channels,
                                     startIndex = screen.startIndex,
                                     epg = screen.epg,
+                                    onClose = ::pop
+                                )
+                                is Screen.EmbedPlayer -> EmbedPlayerScreen(
+                                    items = screen.items,
+                                    startIndex = screen.startIndex,
                                     onClose = ::pop
                                 )
                                 Screen.Settings -> SettingsScreen()
@@ -549,15 +577,92 @@ fun MultiFlixRoot() {
     }
 }
 
+/**
+ * Notes body of the update dialogs: scrolls with touch and with TV Up/Down (the dialog
+ * passes its own preview-key handler so D-pad scrolling works while the button has focus).
+ */
+@Composable
+private fun ChangelogNotes(
+    items: List<ChangelogItem>,
+    scrollState: androidx.compose.foundation.ScrollState,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.verticalScroll(scrollState),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        items.forEach { item ->
+            Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AppText(text = "•", size = 14.sp, weight = FontWeight.Bold, color = MultiFlixColors.AccentWarm)
+                AppText(
+                    text = l(item.pt, item.en),
+                    size = 13.sp,
+                    color = MultiFlixColors.TextPrimary,
+                    lineHeight = 19.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberDialogScrollKeys(
+    scrollState: androidx.compose.foundation.ScrollState
+): (KeyEvent) -> Boolean = remember(scrollState) {
+    { event ->
+        when (event.key) {
+            Key.DirectionUp, Key.DirectionDown -> {
+                if (event.type == KeyEventType.KeyDown) {
+                    val delta = if (event.key == Key.DirectionDown) 96f else -96f
+                    scrollState.dispatchRawDelta(delta)
+                }
+                true
+            }
+            else -> false
+        }
+    }
+}
+
+@Composable
+private fun DialogFooter(
+    scrollState: androidx.compose.foundation.ScrollState,
+    button: @Composable () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp)
+    ) {
+        if (scrollState.maxValue > 0) {
+            AppText(
+                text = l("▲▼ para percorrer", "▲▼ to scroll"),
+                size = 11.sp,
+                color = MultiFlixColors.TextMuted,
+                modifier = Modifier.weight(1f),
+                maxLines = 1
+            )
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
+        button()
+    }
+}
+
 @Composable
 private fun ChangelogDialog(
     note: ReleaseNote,
     onDismiss: () -> Unit
 ) {
     val closeFocus = remember { FocusRequester() }
+    val scrollState = rememberScrollState()
     AppDialog(
         title = l("Novidades da versão ${note.versionName}", "What's new in version ${note.versionName}"),
-        onDismiss = onDismiss
+        onDismiss = onDismiss,
+        maxHeightFraction = 0.74f,
+        onPreviewKey = rememberDialogScrollKeys(scrollState)
     ) {
         AppText(
             text = l("O que mudou nesta atualização:", "What changed in this update:"),
@@ -565,30 +670,12 @@ private fun ChangelogDialog(
             color = MultiFlixColors.TextSecondary,
             lineHeight = 19.sp
         )
-        Column(
-            modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(7.dp)
-        ) {
-            note.items.forEach { item ->
-                Row(
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    AppText(text = "•", size = 14.sp, weight = FontWeight.Bold, color = MultiFlixColors.AccentWarm)
-                    AppText(
-                        text = l(item.pt, item.en),
-                        size = 13.sp,
-                        color = MultiFlixColors.TextPrimary,
-                        lineHeight = 19.sp
-                    )
-                }
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.End)
-        ) {
+        ChangelogNotes(
+            items = note.items,
+            scrollState = scrollState,
+            modifier = Modifier.weight(1f, fill = false)
+        )
+        DialogFooter(scrollState) {
             AppButton(
                 text = l("Fechar", "Close"),
                 onClick = onDismiss,
@@ -607,13 +694,16 @@ private fun MandatoryUpdateDialog(
     onInstall: () -> Unit
 ) {
     val installFocus = remember { FocusRequester() }
+    val scrollState = rememberScrollState()
     val notes = remember(release) {
         AppChangelog.noteFor(release.versionCode)?.items?.takeIf { it.isNotEmpty() } ?: release.notes
     }
     AppDialog(
         title = l("Atualização obrigatória", "Required update"),
         onDismiss = {},
-        dismissible = false
+        maxHeightFraction = 0.74f,
+        dismissible = false,
+        onPreviewKey = rememberDialogScrollKeys(scrollState)
     ) {
         AppText(
             text = l(
@@ -631,25 +721,11 @@ private fun MandatoryUpdateDialog(
                 color = MultiFlixColors.TextSecondary,
                 lineHeight = 19.sp
             )
-            Column(
-                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(7.dp)
-            ) {
-                notes.forEach { item ->
-                    Row(
-                        verticalAlignment = Alignment.Top,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        AppText(text = "•", size = 14.sp, weight = FontWeight.Bold, color = MultiFlixColors.AccentWarm)
-                        AppText(
-                            text = l(item.pt, item.en),
-                            size = 13.sp,
-                            color = MultiFlixColors.TextPrimary,
-                            lineHeight = 19.sp
-                        )
-                    }
-                }
-            }
+            ChangelogNotes(
+                items = notes,
+                scrollState = scrollState,
+                modifier = Modifier.weight(1f, fill = false)
+            )
         }
         val status = when (state) {
             is UpdateState.Downloading -> {
@@ -671,11 +747,7 @@ private fun MandatoryUpdateDialog(
                 lineHeight = 18.sp
             )
         }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.End)
-        ) {
+        DialogFooter(scrollState) {
             val label = when (state) {
                 is UpdateState.Error -> l("Tentar novamente", "Try again")
                 is UpdateState.NeedsPermission -> l("Continuar", "Continue")

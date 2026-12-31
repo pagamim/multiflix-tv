@@ -273,6 +273,9 @@ private fun HeroSection(
     }
 }
 
+/** Series from the home slideshow open the normal details/episode menu; movies play directly. */
+internal fun heroPrimaryOpensDetails(item: MediaItem): Boolean = item.type == MediaType.SERIES
+
 @Composable
 private fun HeroSlide(
     item: MediaItem,
@@ -292,45 +295,30 @@ private fun HeroSlide(
         else ImageRequest.Builder(context).data(imageUrl).crossfade(true).build()
     }
     Box(modifier = Modifier.fillMaxSize()) {
-        // Full artwork centered and never cropped. A dimmed, slightly enlarged copy fills the
-        // side bands so the 16:9 screen has no black bars. Only the image crossfades, so the
-        // focused button keeps focus while the slideshow advances.
+        // Full-bleed artwork fills the whole hero with no side bands or visible seams.
+        // Only the image crossfades, so the focused button keeps focus while the slideshow advances.
         Crossfade(targetState = imageModel, animationSpec = tween(450), label = "heroBackdrop") { model ->
             if (model != null) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    AsyncImage(
-                        model = model,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                alpha = 0.34f
-                                scaleX = 1.08f
-                                scaleY = 1.08f
-                            }
-                    )
-                    AsyncImage(
-                        model = model,
-                        contentDescription = null,
-                        contentScale = ContentScale.Fit,
-                        alignment = Alignment.Center,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
+                AsyncImage(
+                    model = model,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.Center,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
         }
-        // Soft side scrims blend the centered image into the screen edges; the stronger
-        // bottom scrim keeps the title and controls readable without hiding the artwork.
+        // Soft side scrims frame the artwork; the stronger bottom scrim keeps the title
+        // and controls readable without hiding the artwork.
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.horizontalGradient(
-                        0f to MultiFlixColors.Background.copy(alpha = 0.78f),
-                        0.26f to MultiFlixColors.Background.copy(alpha = 0.16f),
-                        0.74f to MultiFlixColors.Background.copy(alpha = 0.16f),
-                        1f to MultiFlixColors.Background.copy(alpha = 0.78f)
+                        0f to MultiFlixColors.Background.copy(alpha = 0.55f),
+                        0.24f to MultiFlixColors.Background.copy(alpha = 0.08f),
+                        0.76f to MultiFlixColors.Background.copy(alpha = 0.08f),
+                        1f to MultiFlixColors.Background.copy(alpha = 0.55f)
                     )
                 )
         )
@@ -401,7 +389,9 @@ private fun HeroSlide(
             ) {
                 AppButton(
                     text = l("Assistir", "Watch"),
-                    onClick = { onPlayItem(item) },
+                    onClick = {
+                        if (heroPrimaryOpensDetails(item)) onItemClick(item) else onPlayItem(item)
+                    },
                     icon = Icons.Filled.PlayArrow,
                     style = ButtonStyle.PRIMARY,
                     focusRequester = playFocus,
