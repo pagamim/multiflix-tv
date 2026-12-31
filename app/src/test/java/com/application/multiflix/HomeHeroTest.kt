@@ -60,6 +60,25 @@ class HomeHeroTest {
     }
 
     @Test
+    fun heroSkipsLatestEpisodeCards() {
+        val series = item("series/amor-sob-contrato/", MediaType.SERIES, badge = "Novo")
+        val episode = MediaItem(
+            id = "episodios/amor-sob-contrato-t1-e1/",
+            title = "Amor Sob Contrato",
+            type = MediaType.SERIES,
+            badge = "Novo",
+            episodeLabel = "Episódio 1"
+        )
+        val data = HomeData(
+            rows = listOf(
+                HomeRow("source:ultimos-episodios", "Últimos episódios", listOf(episode)),
+                HomeRow("source:series-online", "Séries Online", listOf(series))
+            )
+        )
+        assertEquals(listOf(series), buildHero(data))
+    }
+
+    @Test
     fun heroSeriesOpensEpisodeMenuWhileMoviesPlayDirectly() {
         assertTrue(heroPrimaryOpensDetails(item("series", MediaType.SERIES)))
         assertFalse(heroPrimaryOpensDetails(item("movie", MediaType.MOVIE)))

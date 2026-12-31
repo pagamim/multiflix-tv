@@ -402,7 +402,14 @@ internal fun buildHero(data: HomeData?): List<MediaItem> {
         }.forEach { row ->
             row.items.forEach { item -> if (item.id !in popularity) popularity[item.id] = popularity.size }
         }
-        val all = (data.rows.flatMap { it.items } + data.featured).distinctBy { it.id }
+        val heroRows = data.rows.filterNot { row ->
+            row.id.endsWith("ultimos-episodios") ||
+                row.title.contains("episódio", ignoreCase = true) ||
+                row.title.contains("episode", ignoreCase = true)
+        }
+        val all = (heroRows.flatMap { it.items } + data.featured)
+            .filter { it.episodeLabel.isNullOrBlank() }
+            .distinctBy { it.id }
         val byPopularity = compareBy<MediaItem> { popularity[it.id] ?: Int.MAX_VALUE }
             .thenByDescending { it.rating ?: 0.0 }
         val series = all.filter { it.type == MediaType.SERIES }
