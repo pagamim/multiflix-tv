@@ -22,7 +22,7 @@ app screen, with the rest of the page hidden and native overlay controls.
 - Three public Live TV providers merged with HTTPS filtering and blocked-host skip. New embedded player with D-pad controls, auto-start, captcha helper, failover probes, and generic Link/Stream switching that recreates the player when the source changes.
 - Home hero fixes: “Assistir” / “Watch” on a series opens the normal Details episode menu (movies still play directly), episode cards are skipped in the hero, and the slideshow uses one full-bleed cropped image with no side bands or seams.
 - Update/changelog dialog is height-bounded and scrollable with D-pad or touch while the action button stays pinned.
-- Release: https://github.com/pagamim/multiflix-tv/releases/tag/v1.2.12
+- Release APK: `docs/multiflix-tv.apk` (versionCode 10212, versionName 1.2.12, signed with the MultiFlix release key, SHA-256 `512e59b69d5f771775af6e1aa6dd3508252a5fda9088a321cc09a18664757030`); GitHub release: https://github.com/pagamim/multiflix-tv/releases/tag/v1.2.12
 
 ## v1.2.10 — Support/feedback forms, automatic IntroDB Skip Intro, fused seek bar (2026-12-29)
 
