@@ -20,6 +20,24 @@ data class ReleaseNote(
 object AppChangelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 10212,
+            versionName = "1.2.12",
+            items = listOf(
+                ChangelogItem(
+                    "TV em Directo renovada: Portugal, Brasil e Desporto com bandeiras e ícone de futebol, canais brasileiros com EPG e lista de jogos e canais de desporto atualizada.",
+                    "Refreshed Live TV: Portugal, Brazil and Sports with flag and soccer-ball icons, Brazilian channels with EPG, and an updated sports matches and channels list."
+                ),
+                ChangelogItem(
+                    "Novo player integrado na TV em Directo com controlos pelo comando, arranque automático, troca de Link/Servidor sem sair do canal e escolha entre vários servidores.",
+                    "New Live TV embedded player with remote controls, auto-start, switching Link/Server without leaving the channel, and a choice of several servers."
+                ),
+                ChangelogItem(
+                    "No ecrã inicial, Assistir numa série abre o menu normal de episódios; os filmes continuam a abrir diretamente. O slideshow ocupa agora todo o ecrã.",
+                    "On Home, Watch on a series opens the normal episode menu; movies still play directly. The slideshow now fills the whole screen."
+                )
+            )
+        ),
+        ReleaseNote(
             versionCode = 10210,
             versionName = "1.2.10",
             items = listOf(

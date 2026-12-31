@@ -3,6 +3,23 @@
 All notable changes to MultiFlix TV are listed here. The app shows the same notes in a
 small "Novidades" / "What's new" popup once after each update.
 
+## v1.2.12 — 2026-12-31
+
+### Added
+- Refreshed Live TV "TV em Directo" hub: Portugal and Brazil flags, soccer-ball icon for Sports, Brazil
+  categories with channel logos, EPG and offline cache fallback, and an always-refreshed Desporto
+  matches/channels list with live/upcoming/finished states and best-link ranking on each entry.
+- Three public Live TV providers merged with HTTPS filtering and blocked-host skip, plus a new embedded
+  player with D-pad controls, auto-start, captcha helper, failover probes, and generic Link/Stream
+  switching that recreates the player when the source changes.
+
+### Fixed
+- Home hero: "Assistir" / "Watch" on a series now opens the normal Details episode menu; movies still
+  start direct playback. The hero no longer picks "Últimos episódios" cards.
+- Home hero slideshow now uses one full-bleed cropped image with no side bands or visible seams.
+- The update/changelog dialog is height-bounded and its notes scroll with D-pad or touch while the
+  action button stays pinned at the bottom.
+
 ## v1.2.11 — 2026-12-31
 
 ### Added

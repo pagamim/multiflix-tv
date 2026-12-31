@@ -16,6 +16,14 @@ play in the app's native player (Media3 ExoPlayer); channels that the source
 serves only as an external player page open that page's player inside the same
 app screen, with the rest of the page hidden and native overlay controls.
 
+## v1.2.12 — Live TV “TV em Directo” refresh and Home hero fixes (2026-12-31)
+
+- Live TV hub refreshed: Portugal and Brazil flags, soccer-ball Sports icon, Brazil categories with channel logos, EPG and offline cache fallback, plus an always-refreshed Desporto list of matches and sports channels with best-link ranking.
+- Three public Live TV providers merged with HTTPS filtering and blocked-host skip. New embedded player with D-pad controls, auto-start, captcha helper, failover probes, and generic Link/Stream switching that recreates the player when the source changes.
+- Home hero fixes: “Assistir” / “Watch” on a series opens the normal Details episode menu (movies still play directly), episode cards are skipped in the hero, and the slideshow uses one full-bleed cropped image with no side bands or seams.
+- Update/changelog dialog is height-bounded and scrollable with D-pad or touch while the action button stays pinned.
+- Release: https://github.com/pagamim/multiflix-tv/releases/tag/v1.2.12
+
 ## v1.2.10 — Support/feedback forms, automatic IntroDB Skip Intro, fused seek bar (2026-12-29)
 
 - Settings Support: **Pedir suporte** / **Request support** opens a large message field (up to 4000 characters) with a contact e-mail field; **Enviar feedback** / **Send feedback** has the same message field without e-mail. Both have **Enviar** / **Cancelar** buttons, store the message in Supabase and deliver it by e-mail to the MultiFlix team (`mail.informacoes@gmail.com`).
