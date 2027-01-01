@@ -184,6 +184,13 @@ object DetailsParser {
         return emptyList()
     }
 
+    /** Reads the seasons and episodes list from any public source page that contains it. */
+    fun parseSeasonsOnly(baseUrl: HttpUrl, html: String): List<Season> {
+        val doc = Jsoup.parse(html, baseUrl.toString())
+        if (ParseUtil.isNotFound(doc)) return emptyList()
+        return parseSeasons(doc, baseUrl)
+    }
+
     private fun parseSeasons(doc: Document, baseUrl: HttpUrl): List<Season> {
         val seasons = doc.select("#seasons .se-c").mapIndexedNotNull { seasonIndex, block ->
             val titleEl = block.selectFirst(".se-q .title")
@@ -227,6 +234,6 @@ object DetailsParser {
                 episodes = episodes
             )
         }
-        return seasons.sortedBy { it.number }
+        return seasons.filter { it.episodes.isNotEmpty() }.sortedBy { it.number }
     }
 }

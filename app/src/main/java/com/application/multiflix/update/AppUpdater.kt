@@ -45,6 +45,12 @@ internal data class GitHubRelease(
     val assets: List<ReleaseAsset> = emptyList()
 )
 
+@Serializable
+private data class LocalizedReleaseNotes(
+    val pt: List<String> = emptyList(),
+    val en: List<String> = emptyList()
+)
+
 /** New version found in the GitHub releases of the public repository. */
 data class ReleaseInfo(
     val versionCode: Int,
@@ -164,12 +170,31 @@ private fun cleanReleaseLine(line: String): String = line
     .replace("`", "")
     .trim()
 
+private val localizedNotesRegex = Regex("""<!--\s*MF_NOTES_JSON\s*(\{.*?})\s*-->""", RegexOption.DOT_MATCHES_ALL)
+
 /**
  * Turns the release body written by the GitHub workflow into short changelog bullets.
- * Bullet lines and their continuation lines are joined; headings and the APK signature
+ * When the body carries the hidden MF_NOTES_JSON block, both languages are kept; otherwise
+ * bullet lines and their continuation lines are joined; headings and the APK signature
  * footer are ignored. Plain single-line bodies are kept as one note.
  */
 internal fun parseReleaseNotes(body: String): List<ChangelogItem> {
+    val localized = localizedNotesRegex.find(body)?.groupValues?.get(1)?.let { raw ->
+        runCatching { releaseJson.decodeFromString<LocalizedReleaseNotes>(raw) }.getOrNull()
+    }
+    if (localized != null) {
+        val pt = localized.pt.map { cleanReleaseLine(it) }.filter { it.isNotBlank() }
+        val en = localized.en.map { cleanReleaseLine(it) }.filter { it.isNotBlank() }
+        val count = maxOf(pt.size, en.size)
+        if (count > 0) {
+            return (0 until count).map { index ->
+                val p = pt.getOrNull(index) ?: en.getOrNull(index) ?: ""
+                val e = en.getOrNull(index) ?: p
+                ChangelogItem(p, e)
+            }
+        }
+    }
+    val visibleBody = body.replace(Regex("""(?s)<!--.*?-->"""), "")
     val items = mutableListOf<String>()
     var current: StringBuilder? = null
     fun flush() {
@@ -179,7 +204,7 @@ internal fun parseReleaseNotes(body: String): List<ChangelogItem> {
         }
         current = null
     }
-    body.lines().forEach { raw ->
+    visibleBody.lines().forEach { raw ->
         val line = raw.trim()
         when {
             line.isEmpty() -> flush()
@@ -194,7 +219,7 @@ internal fun parseReleaseNotes(body: String): List<ChangelogItem> {
     flush()
     val notes = items.filterNot { it.startsWith("APK assinado", ignoreCase = true) }
     if (notes.isNotEmpty()) return notes.map { ChangelogItem(it, it) }
-    val fallback = body.lines()
+    val fallback = visibleBody.lines()
         .map { cleanReleaseLine(it) }
         .filter { it.isNotEmpty() && !it.startsWith("#") && !it.startsWith("APK assinado", ignoreCase = true) && !it.startsWith("###") }
         .joinToString(" ")

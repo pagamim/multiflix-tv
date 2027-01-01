@@ -134,10 +134,19 @@ jobs:
         run: |
           set -euo pipefail
           SUBJECT="$(git log -1 --pretty=%s)"
-          {
-            printf -- '- Dev build %s (%s) from branch dev at %s: %s\n' "$VERSION_NAME" "$VERSION_CODE" "${GITHUB_SHA:0:7}" "$SUBJECT"
-            printf -- '- APK assinado da versão dev %s (versionCode %s). SHA-256: %s.\n' "$VERSION_NAME" "$VERSION_CODE" "$APK_SHA"
-          } > build/dev-release-notes.md
+          python3 - "$VERSION_NAME" "$VERSION_CODE" "${GITHUB_SHA:0:7}" "$SUBJECT" "$APK_SHA" > build/dev-release-notes.md <<'PY'
+          import json
+          import sys
+          name, code, sha, subject, apk_sha = sys.argv[1:6]
+          pt = f"Build de desenvolvimento {name} ({code}) da branch dev em {sha}: {subject}"
+          en = f"Dev build {name} ({code}) from branch dev at {sha}: {subject}"
+          print(f"- {pt}")
+          print(f"- APK assinado da versão dev {name} (versionCode {code}). SHA-256: {apk_sha}.")
+          print()
+          print("<!-- MF_NOTES_JSON")
+          print(json.dumps({"pt": [pt], "en": [en]}, ensure_ascii=False))
+          print("-->")
+          PY
           echo "file=build/dev-release-notes.md" >> "$GITHUB_OUTPUT"
 
       - name: Publish dev prerelease

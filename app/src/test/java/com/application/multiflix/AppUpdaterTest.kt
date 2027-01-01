@@ -109,6 +109,27 @@ class AppUpdaterTest {
     }
 
     @Test
+    fun localizedReleaseNotesKeepBothLanguagesAndHideJsonBlock() {
+        val body = """
+            ### Corrigido
+            - Nota em português.
+
+            <!-- MF_NOTES_JSON
+            {"pt":["Nota em português.","Segunda nota."],"en":["Portuguese note.","Second note."]}
+            -->
+        """.trimIndent()
+        val notes = parseReleaseNotes(body)
+        assertEquals(2, notes.size)
+        assertEquals("Nota em português.", notes[0].pt)
+        assertEquals("Portuguese note.", notes[0].en)
+        assertEquals("Segunda nota.", notes[1].pt)
+        assertEquals("Second note.", notes[1].en)
+        // Old-style bodies without the JSON block keep their existing behavior.
+        val plain = parseReleaseNotes("- One note.\n- APK assinado da versão 1.2.9.")
+        assertEquals(listOf("One note."), plain.map { it.en })
+    }
+
+    @Test
     fun devReleaseListPicksNewestPrereleaseAndIgnoresProduction() {
         val raw = """
             [

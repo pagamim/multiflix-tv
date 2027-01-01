@@ -20,6 +20,20 @@ data class ReleaseNote(
 object AppChangelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 10214,
+            versionName = "1.2.14",
+            items = listOf(
+                ChangelogItem(
+                    "A janela de atualização e as novidades agora seguem o idioma escolhido em Configurações, inclusive antes de instalar uma nova versão.",
+                    "The update window and release notes now follow the language selected in Settings, including before installing a new version."
+                ),
+                ChangelogItem(
+                    "Séries sem lista de episódios ou abertas pelos episódios recentes agora carregam os episódios e abrem a reprodução corretamente; o botão mostra Assistir.",
+                    "Series without an episode list or opened from recent episodes now load the episodes and open playback correctly; the button shows Watch."
+                )
+            )
+        ),
+        ReleaseNote(
             versionCode = 10208,
             versionName = "1.2.8",
             items = listOf(

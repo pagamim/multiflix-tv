@@ -21,6 +21,7 @@ import com.application.multiflix.domain.model.PagedResult
 import com.application.multiflix.domain.model.Season
 import com.application.multiflix.domain.model.SourceCapabilities
 import com.application.multiflix.domain.model.SourceHealth
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
@@ -111,7 +112,32 @@ class MultiFlixSource(
             throw SourceException(l("Endereço de título inválido.", "Invalid title address."))
         }
         val html = fetchPage(path)
-        return DetailsParser.parse(baseUrl, html, path)
+        val details = DetailsParser.parse(baseUrl, html, path)
+        if (path.startsWith("series/") && details.seasons.none { it.episodes.isNotEmpty() }) {
+            val recovered = recoverSeriesSeasons(path)
+            if (recovered.isNotEmpty()) return details.copy(seasons = recovered)
+        }
+        return details
+    }
+
+    /**
+     * Some series pages omit the seasons block even though the episode pages exist. Try the
+     * public episode page for season 1, episode 1 (WordPress redirects to the right slug); the
+     * episode or series page it lands on contains the full seasons list.
+     */
+    private suspend fun recoverSeriesSeasons(seriesPath: String): List<Season> {
+        for (candidate in fallbackEpisodeCandidates(seriesPath)) {
+            val html = try {
+                fetchPage(candidate)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            } ?: continue
+            val seasons = runCatching { DetailsParser.parseSeasonsOnly(baseUrl, html) }.getOrNull().orEmpty()
+            if (seasons.any { it.episodes.isNotEmpty() }) return seasons
+        }
+        return emptyList()
     }
 
     override suspend fun getSeasons(id: String): List<Season> = getDetails(id).seasons
@@ -225,4 +251,16 @@ class MultiFlixSource(
         is ConnectException -> l("Não foi possível conectar à fonte.", "Could not connect to the source.")
         else -> l("Falha de rede ao acessar a fonte: ${error.message ?: "erro desconhecido"}.", "Network failure while accessing the source: ${error.message ?: "unknown error"}.")
     }
+}
+
+/** Public episode paths tried when a series page has no seasons block. */
+internal fun fallbackEpisodeCandidates(seriesPath: String): List<String> {
+    val slug = seriesPath.trim().trimStart('/').removePrefix("series/").trim('/')
+    if (slug.isBlank()) return emptyList()
+    val candidates = mutableListOf("episodios/$slug-temporada-1-episodio-1/")
+    val withoutYear = slug.replace(Regex("""-(?:19|20)\d{2}$"""), "")
+    if (withoutYear.isNotBlank() && withoutYear != slug) {
+        candidates += "episodios/$withoutYear-temporada-1-episodio-1/"
+    }
+    return candidates.distinct()
 }

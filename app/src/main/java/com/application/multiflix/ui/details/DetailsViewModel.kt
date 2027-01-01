@@ -10,6 +10,7 @@ import com.application.multiflix.domain.model.MediaDetails
 import com.application.multiflix.domain.model.MediaItem
 import com.application.multiflix.domain.model.MediaType
 import com.application.multiflix.domain.model.PlaybackAction
+import com.application.multiflix.domain.model.Season
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,10 +46,30 @@ data class DetailsUiState(
     val currentSeasonEpisodes: List<Episode>
         get() {
             val seasons = details?.seasons.orEmpty()
-            return seasons.firstOrNull { it.number == selectedSeason }?.episodes
+            return seasons.firstOrNull { it.number == selectedSeason && it.episodes.isNotEmpty() }?.episodes
+                ?: seasons.firstOrNull { it.episodes.isNotEmpty() }?.episodes
+                ?: seasons.firstOrNull { it.number == selectedSeason }?.episodes
                 ?: seasons.firstOrNull()?.episodes
                 ?: emptyList()
         }
+}
+
+private val episodeLabelRegex = Regex("""T(\d+)\s*E(\d+)""", RegexOption.IGNORE_CASE)
+private val episodePathRegex = Regex("""temporada-(\d+)-episodio-(\d+)""", RegexOption.IGNORE_CASE)
+
+/** Reads season and episode numbers from a recent-episode card label or its canonical path. */
+internal fun parseEpisodeRef(id: String, episodeLabel: String?): Pair<Int, Int>? {
+    episodeLabel?.let { label ->
+        episodeLabelRegex.find(label)?.let { match ->
+            val season = match.groupValues[1].toIntOrNull()
+            val episode = match.groupValues[2].toIntOrNull()
+            if (season != null && episode != null) return season to episode
+        }
+    }
+    val match = episodePathRegex.find(id) ?: return null
+    val season = match.groupValues[1].toIntOrNull() ?: return null
+    val episode = match.groupValues[2].toIntOrNull() ?: return null
+    return season to episode
 }
 
 class DetailsViewModel(
@@ -79,14 +100,54 @@ class DetailsViewModel(
         _state.update { it.copy(isLoading = true, error = null) }
         loadJob = viewModelScope.launch {
             try {
+                if (preview.id.startsWith("episodios/")) {
+                    val ref = parseEpisodeRef(preview.id, preview.episodeLabel)
+                    val seasonNo = ref?.first ?: 1
+                    val episodeNo = ref?.second ?: 1
+                    val episode = Episode(
+                        id = preview.id,
+                        seasonNumber = seasonNo,
+                        episodeNumber = episodeNo,
+                        title = l("Episódio $episodeNo", "Episode $episodeNo"),
+                        url = preview.url,
+                        thumbnailUrl = preview.posterUrl
+                    )
+                    val item = preview.copy(type = MediaType.SERIES)
+                    val details = MediaDetails(
+                        item = item,
+                        backdropUrl = preview.backdropUrl,
+                        watchUrl = preview.url,
+                        seasons = listOf(
+                            Season(
+                                number = seasonNo,
+                                title = l("Temporada $seasonNo", "Season $seasonNo"),
+                                episodes = listOf(episode)
+                            )
+                        )
+                    )
+                    _state.update {
+                        it.copy(
+                            details = details,
+                            isLoading = false,
+                            error = null,
+                            selectedSeason = seasonNo,
+                            focusedEpisode = episode
+                        )
+                    }
+                    recordOpened(item, seasonNo, episodeNo)
+                    return@launch
+                }
                 val details = content.getDetails(preview.id)
                 val seasons = details.seasons
                 val current = _state.value
-                val selectedNumber = current.selectedSeason?.takeIf { n -> seasons.any { it.number == n } }
+                val selectedNumber = current.selectedSeason?.takeIf { n ->
+                    seasons.any { it.number == n && it.episodes.isNotEmpty() }
+                } ?: seasons.firstOrNull { it.episodes.isNotEmpty() }?.number
                     ?: seasons.firstOrNull()?.number
                 val episodes = seasons.firstOrNull { it.number == selectedNumber }?.episodes.orEmpty()
                 val episode = current.focusedEpisode?.takeIf { e -> episodes.any { it.id == e.id } }
                     ?: episodes.firstOrNull()
+                    ?: seasons.firstOrNull { it.episodes.isNotEmpty() }?.episodes?.firstOrNull()
                 val mergedItem = details.item.copy(
                     rating = details.item.rating ?: preview.rating,
                     backdropUrl = details.item.backdropUrl ?: preview.backdropUrl,
@@ -116,8 +177,11 @@ class DetailsViewModel(
     fun retry() = load()
 
     fun onSeasonSelected(seasonNumber: Int) {
-        val season = _state.value.details?.seasons?.firstOrNull { it.number == seasonNumber } ?: return
-        _state.update { it.copy(selectedSeason = seasonNumber, focusedEpisode = season.episodes.firstOrNull()) }
+        val current = _state.value
+        val season = current.details?.seasons?.firstOrNull { it.number == seasonNumber } ?: return
+        val episode = season.episodes.firstOrNull()
+            ?: current.details?.seasons?.firstOrNull { it.episodes.isNotEmpty() }?.episodes?.firstOrNull()
+        _state.update { it.copy(selectedSeason = seasonNumber, focusedEpisode = episode) }
     }
 
     fun onEpisodeFocused(episode: Episode) {
@@ -131,9 +195,15 @@ class DetailsViewModel(
         val item = current.item
         val episode = current.focusedEpisode
             ?: current.currentSeasonEpisodes.firstOrNull()
-            ?: current.details?.seasons?.firstOrNull()?.episodes?.firstOrNull()
-        if (item.type == MediaType.SERIES && episode != null) {
-            return episodePlayAction(episode)
+            ?: current.details?.seasons?.firstOrNull { it.episodes.isNotEmpty() }?.episodes?.firstOrNull()
+        if (item.type == MediaType.SERIES) {
+            if (episode != null) return episodePlayAction(episode)
+            val message = if (current.isLoading) {
+                l("Carregando os detalhes da série…", "Loading series details…")
+            } else {
+                current.error ?: l("A fonte não listou episódios para esta série.", "The source did not list episodes for this series.")
+            }
+            return PlaybackAction.Unavailable(message)
         }
         recordOpened(item)
         return playback.websiteAction(

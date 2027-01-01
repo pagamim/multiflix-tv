@@ -2,6 +2,7 @@ package com.application.multiflix
 
 import com.application.multiflix.data.source.SourceParseException
 import com.application.multiflix.data.source.SourceUrl
+import com.application.multiflix.data.source.fallbackEpisodeCandidates
 import com.application.multiflix.data.source.parsers.CatalogParser
 import com.application.multiflix.data.source.parsers.CollectionsParser
 import com.application.multiflix.data.source.parsers.DetailsParser
@@ -231,6 +232,30 @@ class ParserFixturesTest {
             GenresParser.parse(baseUrl, "<html><body><p>nada</p></body></html>")
         }
         assertTrue(genresError.message.orEmpty().isNotBlank())
+    }
+
+    @Test
+    fun parseSeasonsOnlyRecoversSeasonsFromEpisodePage() {
+        val seasons = DetailsParser.parseSeasonsOnly(baseUrl, TestFixtures.load("episode.html"))
+        assertTrue(seasons.isNotEmpty())
+        assertTrue(seasons.all { it.episodes.isNotEmpty() })
+        assertTrue(seasons.flatMap { it.episodes }.any { it.id.startsWith("episodios/") })
+    }
+
+    @Test
+    fun fallbackEpisodeCandidatesUseSeriesSlugAndOptionalYearlessSlug() {
+        assertEquals(
+            listOf("episodios/turbilhao-temporada-1-episodio-1/"),
+            fallbackEpisodeCandidates("series/turbilhao/")
+        )
+        assertEquals(
+            listOf(
+                "episodios/foo-2024-temporada-1-episodio-1/",
+                "episodios/foo-temporada-1-episodio-1/"
+            ),
+            fallbackEpisodeCandidates("series/foo-2024/")
+        )
+        assertTrue(fallbackEpisodeCandidates("filmes/x/").isEmpty())
     }
 
     @Test
