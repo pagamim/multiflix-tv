@@ -20,7 +20,7 @@ app screen, with the rest of the page hidden and native overlay controls.
 
 - Update dialogs and release notes now follow the language selected in Settings (Portuguese or English), including the update prompt before installing a new version.
 - Series whose source page has no episode list, or that were opened from recent episodes, now load their episodes and open playback; the Details button shows Assistir/Watch.
-- Release: https://github.com/pagamim/multiflix-tv/releases/tag/v1.2.14
+- Release APK: `docs/multiflix-tv.apk` (versionCode 10214, versionName 1.2.14, signed with the MultiFlix release key, SHA-256 `e5c7c3740929af8fa1f0a5a4e553208195cc6b6bfa9d819eaacdc938ebb8ae33`); GitHub release: https://github.com/pagamim/multiflix-tv/releases/tag/v1.2.14
 
 ## v1.2.13 — Full hero artwork over blurred ambient backdrop (2026-12-31)
 
