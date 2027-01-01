@@ -225,7 +225,7 @@ fun MultiFlixRoot(
     var resolvingPlatformTitle by remember { mutableStateOf<String?>(null) }
     val saveableStateHolder = rememberSaveableStateHolder()
     val scope = rememberCoroutineScope()
-    val savedLanguage by container.preferences.appLanguage.collectAsState<AppLanguage?>(initial = null)
+    val savedLanguage by container.preferences.appLanguage.collectAsState(initial = null as AppLanguage?)
     LaunchedEffect(savedLanguage) { savedLanguage?.let { AppStrings.updateLanguage(it) } }
     val updateState by container.appUpdater.state.collectAsState()
     var mandatoryUpdate by remember { mutableStateOf<ReleaseInfo?>(null) }
