@@ -1,6 +1,7 @@
 package com.application.multiflix
 
 import com.application.multiflix.update.AppUpdater
+import com.application.multiflix.update.LOCALIZED_NOTES_PATTERN
 import com.application.multiflix.update.defaultReleasesApiUrl
 import com.application.multiflix.update.parseLatestDevRelease
 import com.application.multiflix.update.parseLatestRelease
