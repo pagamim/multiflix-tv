@@ -20,6 +20,16 @@ data class ReleaseNote(
 object AppChangelog {
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 10215,
+            versionName = "1.2.15",
+            items = listOf(
+                ChangelogItem(
+                    "Corrigido um erro ao verificar atualizações em algumas TVs; a verificação de atualizações voltou a funcionar.",
+                    "Fixed an error when checking for updates on some TVs; checking for updates works again."
+                )
+            )
+        ),
+        ReleaseNote(
             versionCode = 10214,
             versionName = "1.2.14",
             items = listOf(

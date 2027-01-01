@@ -132,7 +132,14 @@ private fun cleanReleaseLine(line: String): String = line
     .replace("`", "")
     .trim()
 
-private val localizedNotesRegex = Regex("""<!--\s*MF_NOTES_JSON\s*(\{.*?})\s*-->""", RegexOption.DOT_MATCHES_ALL)
+/**
+ * Pattern text for the hidden MF_NOTES_JSON block. Every brace is escaped on purpose:
+ * Android's ICU regex engine (used on the TV) rejects a bare closing brace with
+ * PatternSyntaxException, while the desktop JVM used by unit tests accepts it.
+ */
+internal const val LOCALIZED_NOTES_PATTERN = """<!--\s*MF_NOTES_JSON\s*(\{.*?\})\s*-->"""
+
+private val localizedNotesRegex = Regex(LOCALIZED_NOTES_PATTERN, RegexOption.DOT_MATCHES_ALL)
 
 /**
  * Turns the release body written by the GitHub workflow into short changelog bullets.

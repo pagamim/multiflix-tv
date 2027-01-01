@@ -3,6 +3,11 @@
 All notable changes to MultiFlix TV are listed here. The app shows the same notes in a
 small "Novidades" / "What's new" popup once after each update.
 
+## v1.2.15 — 2027-01-01
+
+### Fixed
+- An error when checking for updates on some TVs is fixed; the update check works again.
+
 ## v1.2.14 — 2027-01-01
 
 ### Fixed
