@@ -109,6 +109,24 @@ class AppUpdaterTest {
     }
 
     @Test
+    fun localizedNotesPatternEscapesEveryBraceForAndroidRegex() {
+        // Android ICU rejects an unescaped closing brace; the JVM unit-test regex engine accepts it,
+        // so guard the pattern text directly (this bug crashed the TV app at startup / update check).
+        var index = 0
+        while (index < LOCALIZED_NOTES_PATTERN.length) {
+            val c = LOCALIZED_NOTES_PATTERN[index]
+            if (c == '}' || c == '{') {
+                assertTrue(
+                    "brace at index $index must be escaped: $LOCALIZED_NOTES_PATTERN",
+                    index > 0 && LOCALIZED_NOTES_PATTERN[index - 1] == '\\'
+                )
+            }
+            index++
+        }
+        assertTrue(LOCALIZED_NOTES_PATTERN.contains("}"))
+    }
+
+    @Test
     fun localizedReleaseNotesKeepBothLanguagesAndHideJsonBlock() {
         val body = """
             ### Corrigido
