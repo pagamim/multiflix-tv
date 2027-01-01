@@ -35,7 +35,7 @@ android {
     defaultConfig {
         // Dev build (branch "dev"): separate app id so it installs beside the production app.
         applicationId = "com.application.multiflix.dev"
-        minSdk = 26
+        minSdk = 23
         targetSdk = 35
         versionCode = (providers.gradleProperty("multiflix.versionCode").orNull ?: "10300").toInt()
         versionName = providers.gradleProperty("multiflix.versionName").orNull ?: "1.3.0-dev"
@@ -82,6 +82,7 @@ android {
     }
 
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -141,6 +142,8 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.zxing.core)
     implementation(libs.kotlinx.coroutines.android)
+
+    coreLibraryDesugaring(libs.desugar.jdk.libs)
 
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 

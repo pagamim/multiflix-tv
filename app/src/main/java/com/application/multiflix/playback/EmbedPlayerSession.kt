@@ -23,7 +23,9 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebMessageCompat
+import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import com.application.multiflix.i18n.l
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -88,7 +90,6 @@ class EmbedPlayerSession(
                 javaScriptCanOpenWindowsAutomatically = false
                 setSupportMultipleWindows(false)
                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                safeBrowsingEnabled = true
                 setGeolocationEnabled(false)
                 cacheMode = WebSettings.LOAD_DEFAULT
                 mediaPlaybackRequiresUserGesture = false
@@ -98,6 +99,10 @@ class EmbedPlayerSession(
                 builtInZoomControls = false
                 displayZoomControls = false
                 userAgentString = browserLikeUserAgent(userAgentString)
+            }
+            // WebSettings.setSafeBrowsingEnabled is API 26+; the compat call is feature-checked.
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.SAFE_BROWSING_ENABLE)) {
+                WebSettingsCompat.setSafeBrowsingEnabled(settings, true)
             }
             isFocusable = false
             isFocusableInTouchMode = false

@@ -15,6 +15,7 @@ jsoup = "1.18.3"
 coil = "2.7.0"
 media3 = "1.4.1"
 webkit = "1.12.1"
+desugarJdkLibs = "2.1.5"
 serializationJson = "1.7.3"
 zxing = "3.5.3"
 coroutines = "1.9.0"
@@ -41,6 +42,7 @@ androidx-compose-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-te
 androidx-compose-ui-test-manifest = { group = "androidx.compose.ui", name = "ui-test-manifest" }
 
 androidx-webkit = { group = "androidx.webkit", name = "webkit", version.ref = "webkit" }
+desugar-jdk-libs = { group = "com.android.tools", name = "desugar_jdk_libs", version.ref = "desugarJdkLibs" }
 
 androidx-tv-material = { group = "androidx.tv", name = "tv-material", version.ref = "tvMaterial" }
 androidx-tvprovider = { group = "androidx.tvprovider", name = "tvprovider", version.ref = "tvprovider" }

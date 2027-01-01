@@ -19,6 +19,7 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebMessageCompat
+import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.CompletableDeferred
@@ -137,7 +138,6 @@ class SourceStreamSession(
                     javaScriptCanOpenWindowsAutomatically = false
                     setSupportMultipleWindows(false)
                     mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                    safeBrowsingEnabled = true
                     setGeolocationEnabled(false)
                     blockNetworkImage = true
                     cacheMode = WebSettings.LOAD_DEFAULT
@@ -148,6 +148,10 @@ class SourceStreamSession(
                     builtInZoomControls = false
                     displayZoomControls = false
                     userAgentString = userAgentString + " MultiFlixTV/1.0"
+                }
+                // WebSettings.setSafeBrowsingEnabled is API 26+; the compat call is feature-checked.
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.SAFE_BROWSING_ENABLE)) {
+                    WebSettingsCompat.setSafeBrowsingEnabled(settings, true)
                 }
                 isFocusable = false
                 isFocusableInTouchMode = false

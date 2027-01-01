@@ -212,7 +212,7 @@ Includes the v1.2.1 work (never released on its own: §13 player fixes — no de
 ## Requirements
 
 - JDK 17
-- Android SDK platform 35 and build-tools 35 (minSdk 26, targetSdk 35)
+- Android SDK platform 35 and build-tools 35 (minSdk 23, targetSdk 35)
 - Gradle 8.9 wrapper (included)
 
 On this machine the toolchain is in `$HOME/tools/multiflix-tv/`. Set it before

@@ -114,6 +114,7 @@ import com.application.multiflix.domain.model.MediaType
 import com.application.multiflix.playback.EmbedExtraAction
 import com.application.multiflix.playback.EmbedState
 import com.application.multiflix.playback.EmbedTracks
+import com.application.multiflix.i18n.AppStrings
 import com.application.multiflix.i18n.l
 import com.application.multiflix.i18n.localizeTrackLabel
 import com.application.multiflix.playback.EMBED_WATCHDOG_MS
@@ -126,6 +127,7 @@ import com.application.multiflix.playback.ResolvedStream
 import com.application.multiflix.playback.SEEK_STEP_SECONDS
 import com.application.multiflix.playback.SeekClickState
 import com.application.multiflix.playback.SourceStreamSession
+import com.application.multiflix.playback.webViewVersionWarning
 import com.application.multiflix.playback.StreamChannel
 import com.application.multiflix.playback.StreamKind
 import com.application.multiflix.playback.StreamLanguage
@@ -235,6 +237,7 @@ fun InAppPlayerScreen(
     val context = LocalContext.current
     val view = LocalView.current
     val container = LocalAppContainer.current
+    val webViewWarning = remember(AppStrings.language) { webViewVersionWarning(context) }
     // Current playback request; autoplay replaces it with the next episode / suggestion.
     var currentAction by remember { mutableStateOf(action) }
     val session = remember(currentAction.pageUri) { SourceStreamSession(context, currentAction.pageUri) }
@@ -1904,6 +1907,7 @@ fun InAppPlayerScreen(
                 },
                 resolvingLabel = resolvingLabel,
                 errorMessage = resolveError,
+                webViewWarning = webViewWarning,
                 onChannelSelected = { language, channel -> chooseChannel(language, channel, autoStart = true) },
                 onRetry = {
                     resolveError = null
@@ -1946,6 +1950,15 @@ fun InAppPlayerScreen(
                             textAlign = TextAlign.Center,
                             lineHeight = 19.sp
                         )
+                        if (webViewWarning != null) {
+                            AppText(
+                                text = webViewWarning,
+                                size = 12.sp,
+                                color = MultiFlixColors.Warning,
+                                textAlign = TextAlign.Center,
+                                lineHeight = 17.sp
+                            )
+                        }
                         WrapRow(
                             count = 3,
                             horizontalArrangement = Arrangement.spacedBy(9.dp),
@@ -2714,6 +2727,7 @@ fun InAppPlayerScreen(
                                 selectedChannelId = current.channel.id,
                                 busyLabel = resolvingLabel,
                                 errorMessage = resolveError,
+                                webViewWarning = webViewWarning,
                                 onChannelSelected = { language, channel -> chooseChannel(language, channel) }
                             )
                         }
@@ -3042,6 +3056,7 @@ private fun PickerStage(
     onLanguageSelected: (StreamLanguage) -> Unit,
     resolvingLabel: String?,
     errorMessage: String?,
+    webViewWarning: String?,
     onChannelSelected: (StreamLanguage, StreamChannel) -> Unit,
     onRetry: () -> Unit,
     onClose: () -> Unit
@@ -3118,6 +3133,14 @@ private fun PickerStage(
                             color = MultiFlixColors.TextSecondary,
                             lineHeight = 19.sp
                         )
+                        if (webViewWarning != null) {
+                            AppText(
+                                text = webViewWarning,
+                                size = 12.sp,
+                                color = MultiFlixColors.Warning,
+                                lineHeight = 17.sp
+                            )
+                        }
                         WrapRow(
                             count = 2,
                             horizontalArrangement = Arrangement.spacedBy(9.dp)
@@ -3148,6 +3171,7 @@ private fun PickerStage(
                         selectedChannelId = null,
                         busyLabel = resolvingLabel,
                         errorMessage = errorMessage,
+                        webViewWarning = webViewWarning,
                         onChannelSelected = onChannelSelected
                     )
                 }
@@ -3222,6 +3246,7 @@ private fun StreamPickerPanel(
     selectedChannelId: String?,
     busyLabel: String?,
     errorMessage: String?,
+    webViewWarning: String?,
     onChannelSelected: (StreamLanguage, StreamChannel) -> Unit
 ) {
     val language = activeLanguage ?: languages.firstOrNull()
@@ -3314,6 +3339,15 @@ private fun StreamPickerPanel(
                 size = 12.sp,
                 weight = FontWeight.Medium,
                 color = MultiFlixColors.Error,
+                lineHeight = 17.sp
+            )
+        }
+
+        if (webViewWarning != null) {
+            AppText(
+                text = webViewWarning,
+                size = 12.sp,
+                color = MultiFlixColors.Warning,
                 lineHeight = 17.sp
             )
         }

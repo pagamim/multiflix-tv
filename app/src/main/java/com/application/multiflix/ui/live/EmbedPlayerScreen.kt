@@ -48,10 +48,12 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.application.multiflix.data.live.LiveEmbedItem
 import com.application.multiflix.data.live.LiveProvider
 import com.application.multiflix.data.live.LiveStream
+import com.application.multiflix.i18n.AppStrings
 import com.application.multiflix.i18n.l
 import com.application.multiflix.playback.EmbedPlaybackState
 import com.application.multiflix.playback.EmbedPlayerSession
 import com.application.multiflix.playback.allowsAutoStartTap
+import com.application.multiflix.playback.webViewVersionWarning
 import com.application.multiflix.ui.LocalAppContainer
 import com.application.multiflix.ui.components.AppText
 import com.application.multiflix.ui.components.SmallBadge
@@ -96,6 +98,7 @@ fun EmbedPlayerScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     val view = LocalView.current
     val container = LocalAppContainer.current
+    val webViewWarning = remember(AppStrings.language) { webViewVersionWarning(context) }
     val playableIndices = remember(items) { items.indices.filter { items[it].playable } }
     var index by remember(items, startIndex) {
         val initial = startIndex.takeIf { items.getOrNull(it)?.playable == true }
@@ -627,6 +630,15 @@ fun EmbedPlayerScreen(
                     textAlign = TextAlign.Center,
                     lineHeight = 18.sp
                 )
+                if (webViewWarning != null) {
+                    AppText(
+                        text = webViewWarning,
+                        size = 12.sp,
+                        color = MultiFlixColors.Warning,
+                        textAlign = TextAlign.Center,
+                        lineHeight = 17.sp
+                    )
+                }
                 AppText(
                     text = l("OK: tentar de novo · Baixo: opções · Esq/Dir: outro · Voltar: sair", "OK: try again · Down: options · Left/Right: next · Back: exit"),
                     size = 11.sp,
