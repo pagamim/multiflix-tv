@@ -219,8 +219,8 @@ fun MultiFlixRoot() {
     var resolvingPlatformTitle by remember { mutableStateOf<String?>(null) }
     val saveableStateHolder = rememberSaveableStateHolder()
     val scope = rememberCoroutineScope()
-    val language by container.preferences.appLanguage.collectAsState(initial = AppLanguage.PT)
-    LaunchedEffect(language) { AppStrings.updateLanguage(language) }
+    val savedLanguage by container.preferences.appLanguage.collectAsState(initial = null as AppLanguage?)
+    LaunchedEffect(savedLanguage) { savedLanguage?.let { AppStrings.updateLanguage(it) } }
     val updateState by container.appUpdater.state.collectAsState()
     var mandatoryUpdate by remember { mutableStateOf<ReleaseInfo?>(null) }
     var changelogNote by remember { mutableStateOf<ReleaseNote?>(null) }
@@ -563,10 +563,10 @@ fun MultiFlixRoot() {
         }
         val mandatoryRelease = mandatoryUpdate
         val noteToShow = changelogNote
-        if (noteToShow != null && !isFullscreen && mandatoryRelease == null) {
+        if (noteToShow != null && !isFullscreen && mandatoryRelease == null && savedLanguage != null) {
             ChangelogDialog(note = noteToShow, onDismiss = { changelogNote = null })
         }
-        if (mandatoryRelease != null && !isFullscreen && resolvingPlatformTitle == null) {
+        if (mandatoryRelease != null && !isFullscreen && resolvingPlatformTitle == null && savedLanguage != null) {
             MandatoryUpdateDialog(
                 release = mandatoryRelease,
                 state = updateState,

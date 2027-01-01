@@ -101,18 +101,54 @@ jobs:
           set -euo pipefail
           VERSION="${{ steps.version.outputs.name }}"
           python3 - "$VERSION" > build/release-notes.md <<'PY'
+          import json
           import re
           import sys
 
           version = sys.argv[1]
-          text = open("CHANGELOG.md", encoding="utf-8").read()
-          pattern = re.compile(
-              r"^##\s+v?" + re.escape(version) + r"\b.*?\n(.*?)(?=^##\s|\Z)",
-              re.S | re.M,
-          )
-          match = pattern.search(text)
-          section = match.group(1).strip() if match else ""
-          print(section if section else f"MultiFlix {version} update.")
+
+          def section(path):
+              try:
+                  text = open(path, encoding="utf-8").read()
+              except FileNotFoundError:
+                  return ""
+              pattern = re.compile(
+                  r"^##\s+v?" + re.escape(version) + r"\b.*?\n(.*?)(?=^##\s|\Z)",
+                  re.S | re.M,
+              )
+              match = pattern.search(text)
+              return match.group(1).strip() if match else ""
+
+          def bullets(text):
+              items = []
+              current = None
+              for raw in text.splitlines():
+                  line = raw.strip()
+                  if not line or line.startswith("#"):
+                      if current:
+                          items.append(" ".join(current).strip())
+                          current = None
+                  elif line.startswith("- ") or line.startswith("* "):
+                      if current:
+                          items.append(" ".join(current).strip())
+                      current = [line[2:].strip()]
+                  elif current is not None:
+                      current.append(line)
+              if current:
+                  items.append(" ".join(current).strip())
+              return [item for item in items if item and not item.lower().startswith("apk assinado")]
+
+          en_section = section("CHANGELOG.md")
+          pt_section = section("CHANGELOG.pt.md")
+          visible = pt_section or en_section or f"MultiFlix {version} update."
+          print(visible)
+          en_notes = bullets(en_section)
+          pt_notes = bullets(pt_section)
+          if en_notes or pt_notes:
+              print()
+              print("<!-- MF_NOTES_JSON")
+              print(json.dumps({"pt": pt_notes, "en": en_notes}, ensure_ascii=False))
+              print("-->")
           PY
           echo "file=build/release-notes.md" >> "$GITHUB_OUTPUT"
 

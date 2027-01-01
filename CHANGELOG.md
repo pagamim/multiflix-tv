@@ -3,6 +3,14 @@
 All notable changes to MultiFlix TV are listed here. The app shows the same notes in a
 small "Novidades" / "What's new" popup once after each update.
 
+## v1.2.14 — 2027-01-01
+
+### Fixed
+- Update dialogs and release notes now follow the language selected in Settings, including
+  before installing a new version.
+- Series whose source page has no episode list, or that were opened from recent episodes,
+  now load their episodes and start playback correctly; the play button shows Assistir/Watch.
+
 ## v1.2.13 — 2026-12-31
 
 ### Fixed

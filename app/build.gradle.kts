@@ -36,8 +36,8 @@ android {
         applicationId = "com.application.multiflix"
         minSdk = 26
         targetSdk = 35
-        versionCode = (providers.gradleProperty("multiflix.versionCode").orNull ?: "10213").toInt()
-        versionName = providers.gradleProperty("multiflix.versionName").orNull ?: "1.2.13"
+        versionCode = (providers.gradleProperty("multiflix.versionCode").orNull ?: "10214").toInt()
+        versionName = providers.gradleProperty("multiflix.versionName").orNull ?: "1.2.14"
 
         buildConfigField("String", "SUPABASE_URL", "\"https://mkcyzocumhybzliaepby.supabase.co\"")
         buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"sb_publishable_0w5RwhltKViQeOB2rFErQA_zTXs34UR\"")

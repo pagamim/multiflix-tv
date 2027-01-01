@@ -133,7 +133,7 @@ fun DetailsScreen(
                         if (seasons.isEmpty()) {
                             item(key = "seasons-empty") {
                                 AppText(
-                                    text = l("A fonte pública não listou temporadas para esta série. “Assistir” abre a página da série no site.", "The public source did not list seasons for this series. “Watch” opens the series page on the site."),
+                                    text = l("A fonte pública não listou episódios para esta série.", "The public source did not list episodes for this series."),
                                     size = 13.sp,
                                     color = MultiFlixColors.TextMuted,
                                     lineHeight = 19.sp,
@@ -323,9 +323,8 @@ private fun DetailsHero(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val focusedEpisode = state.focusedEpisode
-                    val playLabel = if (item.type == MediaType.SERIES) {
-                        if (focusedEpisode != null) l("Assistir T${focusedEpisode.seasonNumber} E${focusedEpisode.episodeNumber}", "Watch T${focusedEpisode.seasonNumber} E${focusedEpisode.episodeNumber}")
-                        else l("Abrir na fonte", "Open on source")
+                    val playLabel = if (item.type == MediaType.SERIES && focusedEpisode != null) {
+                        l("Assistir T${focusedEpisode.seasonNumber} E${focusedEpisode.episodeNumber}", "Watch T${focusedEpisode.seasonNumber} E${focusedEpisode.episodeNumber}")
                     } else {
                         l("Assistir", "Watch")
                     }

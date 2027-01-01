@@ -16,6 +16,12 @@ play in the app's native player (Media3 ExoPlayer); channels that the source
 serves only as an external player page open that page's player inside the same
 app screen, with the rest of the page hidden and native overlay controls.
 
+## v1.2.14 — Update notes language and series episode fixes (2027-01-01)
+
+- Update dialogs and release notes now follow the language selected in Settings (Portuguese or English), including the update prompt before installing a new version.
+- Series whose source page has no episode list, or that were opened from recent episodes, now load their episodes and open playback; the Details button shows Assistir/Watch.
+- Release: https://github.com/pagamim/multiflix-tv/releases/tag/v1.2.14
+
 ## v1.2.13 — Full hero artwork over blurred ambient backdrop (2026-12-31)
 
 - Home hero slideshow now shows the complete artwork for each highlight without zooming or cropping. The side areas are filled with a blurred, dimmed copy of the same artwork, keeping the full image readable while filling the screen.
