@@ -25,8 +25,8 @@ create table if not exists public.payment_methods (
 insert into public.payment_methods(code, kind, label, currency, active, sort, provider, asset, network, address, token_contract, token_decimals, min_amount_cents)
 values
  ('card_stripe', 'card', 'Cartão (Visa/Mastercard)', 'EUR', false, 10, 'stripe', null, null, null, null, null, 50),
- ('crypto_base_usdc', 'crypto', 'USDC · Base', 'USD', true, 20, 'etherfi', 'USDC', 'base', '0x0D312ceF2AE749C408d003eAd377EF16793AC107', '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', 6, 300),
- ('crypto_sol_usdc', 'crypto', 'USDC · Solana', 'USD', true, 30, 'etherfi', 'USDC', 'solana', 'P9FJbwrq3YwvfQR28SxDewUxtNewKgZtPG3sQad3taZ', 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', 6, 500),
+ ('crypto_base_usdc', 'crypto', 'USDC · Base', 'USD', true, 20, 'etherfi', 'USDC', 'base', '0x0D312ceF2AE749C408d003eAd377EF16793AC107', '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', 6, 50),
+ ('crypto_sol_usdc', 'crypto', 'USDC · Solana', 'USD', true, 30, 'etherfi', 'USDC', 'solana', 'P9FJbwrq3YwvfQR28SxDewUxtNewKgZtPG3sQad3taZ', 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', 6, 50),
  ('crypto_base_usdt', 'crypto', 'USDT · Base', 'USD', true, 40, 'etherfi', 'USDT', 'base', '0xc69c4fe83e798ff2d077b249cf084c123b29eabd', '0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2', 6, 50)
 on conflict (code) do nothing;
 

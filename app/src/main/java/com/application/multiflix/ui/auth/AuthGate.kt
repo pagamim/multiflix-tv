@@ -411,7 +411,8 @@ private fun AccessScreen(
     val firstFocus = remember { FocusRequester() }
     var plans by remember { mutableStateOf<List<PlanDto>>(emptyList()) }
     val scope = rememberCoroutineScope()
-    val repo = LocalAppContainer.current.authRepository
+    val container = LocalAppContainer.current
+    val repo = container.authRepository
     LaunchedEffect(state.loggedIn) { plans = repo.loadPlans() }
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
@@ -470,7 +471,7 @@ private fun AccessScreen(
                 WrapRow(count = 3, horizontalArrangement = Arrangement.spacedBy(10.dp)) { wrap ->
                     AppButton(
                         text = l("Pagar / renovar", "Pay / renew"),
-                        onClick = { LocalAppContainer.current.openPaymentFlow() },
+                        onClick = { container.openPaymentFlow() },
                         style = ButtonStyle.PRIMARY,
                         enabled = plans.isNotEmpty(),
                         focusRequester = wrap.requester(0),
