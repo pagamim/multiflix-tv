@@ -2,6 +2,7 @@ package com.application.multiflix.di
 
 import android.content.Context
 import com.application.multiflix.core.auth.AuthRepository
+import com.application.multiflix.core.payments.PaymentsRepository
 import com.application.multiflix.core.database.AppDatabase
 import com.application.multiflix.core.datastore.UserPreferences
 import com.application.multiflix.core.support.SupportRepository
@@ -88,6 +89,19 @@ class AppContainer(context: Context) {
 
     /** Dev auth, 24h trial and entitlement (Supabase). */
     val authRepository: AuthRepository = AuthRepository(appContext, httpClient, applicationScope)
+
+    /** Incremented when any screen asks to open the DEV payment flow overlay. */
+    val paymentFlowRequest = MutableStateFlow(0L)
+
+    fun openPaymentFlow() {
+        paymentFlowRequest.value += 1
+    }
+
+    /** DEV payments (crypto direct + Stripe hosted checkout). */
+    val paymentsRepository: PaymentsRepository = PaymentsRepository(
+        httpClient = httpClient,
+        tokenProvider = { authRepository.freshAccessToken() }
+    )
 
     /** Settings Request Support and Send Feedback (Supabase). */
     val supportRepository: SupportRepository = SupportRepository(httpClient = httpClient)

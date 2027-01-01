@@ -331,6 +331,28 @@ class AuthRepository(
         }
     }
 
+    /** Returns a valid access token for the signed-in user (refreshing it if close to expiry). */
+    suspend fun freshAccessToken(): String? = mutex.withLock {
+        var current = session ?: return@withLock null
+        if (current.expiresAtMs <= System.currentTimeMillis() + 60_000L) {
+            when (val res = api.refresh(current.refreshToken)) {
+                is ApiResult.Ok -> {
+                    current = res.value.copy(email = res.value.email ?: current.email, userId = res.value.userId ?: current.userId)
+                    session = current
+                    storage.saveSession(current)
+                }
+                is ApiResult.Err -> {
+                    if (res.status == 400 || res.status == 401) {
+                        storage.clearSession()
+                        session = null
+                        return@withLock null
+                    }
+                }
+            }
+        }
+        current.accessToken
+    }
+
     suspend fun loadPlans(): List<PlanDto> {
         return when (val res = api.plans()) {
             is ApiResult.Ok -> res.value

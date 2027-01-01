@@ -17,3 +17,5 @@ keystore.properties
 *.jks.b64
 github_token
 .env
+
+supabase/.temp/

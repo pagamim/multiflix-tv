@@ -291,6 +291,10 @@ fun SettingsScreen() {
         SettingsDialog.RenewSubscription -> RenewSubscriptionDialog(
             plans = plans,
             onRefresh = container.authRepository::refreshEntitlement,
+            onPay = {
+                dialog = null
+                container.openPaymentFlow()
+            },
             onDismiss = { dialog = null }
         )
         SettingsDialog.Support -> SupportFormDialog(
@@ -368,11 +372,11 @@ private fun SubscriptionCard(
         }
         AppText(
             text = l(
-                "Os pagamentos e a renovação estarão disponíveis numa próxima versão.",
-                "Payments and renewal will be available in a future release."
+                "Pagamento com cartão ou cripto disponível na versão de desenvolvimento (fase de teste).",
+                "Card or crypto payment available in the development build (test phase)."
             ),
             size = 12.sp,
-            color = MultiFlixColors.Warning,
+            color = MultiFlixColors.Success,
             lineHeight = 17.sp
         )
         Row(
@@ -464,6 +468,7 @@ private fun planSummary(plan: PlanDto): String {
 private fun RenewSubscriptionDialog(
     plans: List<PlanDto>,
     onRefresh: () -> Unit,
+    onPay: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val focusWrap = rememberHorizontalFocusWrap()
@@ -473,8 +478,8 @@ private fun RenewSubscriptionDialog(
     ) {
         AppText(
             text = l(
-                "Os pagamentos e a renovação estarão disponíveis numa próxima versão.",
-                "Payments and renewal will be available in a future release."
+                "Escolha um plano e pague com cartão ou cripto (fase de teste, valores reais pequenos).",
+                "Choose a plan and pay by card or crypto (test phase, small real amounts)."
             ),
             size = 12.sp,
             color = MultiFlixColors.TextSecondary,
@@ -499,22 +504,30 @@ private fun RenewSubscriptionDialog(
             }
         }
         Row(
-            modifier = Modifier.then(focusWrap.wrapModifier(2)),
+            modifier = Modifier.then(focusWrap.wrapModifier(3)),
             horizontalArrangement = Arrangement.spacedBy(9.dp)
         ) {
             AppButton(
-                text = l("Atualizar estado", "Refresh status"),
-                onClick = onRefresh,
-                style = ButtonStyle.SECONDARY,
+                text = l("Pagar agora", "Pay now"),
+                onClick = onPay,
+                style = ButtonStyle.PRIMARY,
+                enabled = plans.isNotEmpty(),
                 focusRequester = focusWrap.requester(0),
                 onFocusedChange = { focusWrap.onFocusedChange(0, it) }
             )
             AppButton(
-                text = l("Fechar", "Close"),
-                onClick = onDismiss,
-                style = ButtonStyle.PRIMARY,
+                text = l("Atualizar estado", "Refresh status"),
+                onClick = onRefresh,
+                style = ButtonStyle.SECONDARY,
                 focusRequester = focusWrap.requester(1),
                 onFocusedChange = { focusWrap.onFocusedChange(1, it) }
+            )
+            AppButton(
+                text = l("Fechar", "Close"),
+                onClick = onDismiss,
+                style = ButtonStyle.GHOST,
+                focusRequester = focusWrap.requester(2),
+                onFocusedChange = { focusWrap.onFocusedChange(2, it) }
             )
         }
     }

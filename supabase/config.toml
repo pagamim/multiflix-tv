@@ -1,0 +1,10 @@
+project_id = "mkcyzocumhybzliaepby"
+
+[functions.payments-watch]
+verify_jwt = false
+
+[functions.checkout-card]
+verify_jwt = true
+
+[functions.payment-webhook-stripe]
+verify_jwt = false

@@ -46,6 +46,7 @@ import com.application.multiflix.i18n.AppStrings
 import com.application.multiflix.i18n.l
 import com.application.multiflix.ui.LocalAppContainer
 import com.application.multiflix.ui.MultiFlixRoot
+import com.application.multiflix.ui.payments.PaymentFlow
 import com.application.multiflix.ui.components.AppButton
 import com.application.multiflix.ui.components.AppDialog
 import com.application.multiflix.ui.components.AppText
@@ -87,6 +88,9 @@ fun AuthGate() {
     }
     val routes = remember { mutableStateListOf<AuthRoute>() }
     val scope = rememberCoroutineScope()
+    val payRequest by container.paymentFlowRequest.collectAsState()
+    var paywallOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(payRequest) { if (payRequest > 0L) paywallOpen = true }
     fun open(route: AuthRoute) {
         if (routes.lastOrNull() != route) routes.add(route)
     }
@@ -194,6 +198,10 @@ fun AuthGate() {
             )
         }
 
+        if (paywallOpen) {
+            PaymentFlow(onDismiss = { paywallOpen = false })
+        }
+
         val trialEmail = trialPopupEmail
         if (trialEmail != null && routes.isEmpty() && ready?.loggedIn == true &&
             ready.email?.trim()?.lowercase() == trialEmail
@@ -206,8 +214,8 @@ fun AuthGate() {
                 AppText(
                     text = if (e.remainingTrialSeconds > 0L) {
                         l(
-                            "O período grátis deste dispositivo termina em ${AuthTime.formatRemaining(e.remainingTrialSeconds)}. Para continuar depois, renove a subscrição (pagamento disponível em breve).",
-                            "The free trial on this device ends in ${AuthTime.formatRemaining(e.remainingTrialSeconds)}. To continue after it ends, renew your subscription (payment available soon)."
+                            "O período grátis deste dispositivo termina em ${AuthTime.formatRemaining(e.remainingTrialSeconds)}. Para continuar depois, renove a subscrição em Configurações → Subscrição.",
+                            "The free trial on this device ends in ${AuthTime.formatRemaining(e.remainingTrialSeconds)}. To continue after it ends, renew your subscription in Settings → Subscription."
                         )
                     } else {
                         l(
@@ -452,27 +460,35 @@ private fun AccessScreen(
                 }
                 AppText(
                     text = l(
-                        "Pagamentos ainda não estão disponíveis nesta versão de desenvolvimento.",
-                        "Payments are not available yet in this development build."
+                        "Renove com cartão ou cripto (fase de teste). A subscrição ativa o acesso neste aparelho.",
+                        "Renew with card or crypto (test phase). An active subscription unlocks access on this device."
                     ),
                     size = 12.sp,
-                    color = MultiFlixColors.Warning,
+                    color = MultiFlixColors.Success,
                     lineHeight = 18.sp
                 )
-                WrapRow(count = 2, horizontalArrangement = Arrangement.spacedBy(10.dp)) { wrap ->
+                WrapRow(count = 3, horizontalArrangement = Arrangement.spacedBy(10.dp)) { wrap ->
+                    AppButton(
+                        text = l("Pagar / renovar", "Pay / renew"),
+                        onClick = { LocalAppContainer.current.openPaymentFlow() },
+                        style = ButtonStyle.PRIMARY,
+                        enabled = plans.isNotEmpty(),
+                        focusRequester = wrap.requester(0),
+                        onFocusedChange = { wrap.onFocusedChange(0, it) }
+                    )
                     AppButton(
                         text = l("Atualizar estado", "Refresh status"),
                         onClick = onRefresh,
                         style = ButtonStyle.SECONDARY,
-                        focusRequester = wrap.requester(0),
-                        onFocusedChange = { wrap.onFocusedChange(0, it) }
+                        focusRequester = wrap.requester(1),
+                        onFocusedChange = { wrap.onFocusedChange(1, it) }
                     )
                     AppButton(
                         text = l("Sair", "Sign out"),
                         onClick = { scope.launch { onLogout() } },
                         style = ButtonStyle.DANGER,
-                        focusRequester = wrap.requester(1),
-                        onFocusedChange = { wrap.onFocusedChange(1, it) }
+                        focusRequester = wrap.requester(2),
+                        onFocusedChange = { wrap.onFocusedChange(2, it) }
                     )
                 }
             } else {
