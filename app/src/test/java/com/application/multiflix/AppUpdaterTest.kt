@@ -1,5 +1,6 @@
 package com.application.multiflix
 
+import com.application.multiflix.update.LOCALIZED_NOTES_PATTERN
 import com.application.multiflix.update.parseLatestRelease
 import com.application.multiflix.update.parseReleaseNotes
 import org.junit.Assert.assertEquals
