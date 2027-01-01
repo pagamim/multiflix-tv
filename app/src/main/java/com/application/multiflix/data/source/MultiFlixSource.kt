@@ -255,7 +255,9 @@ class MultiFlixSource(
 
 /** Public episode paths tried when a series page has no seasons block. */
 internal fun fallbackEpisodeCandidates(seriesPath: String): List<String> {
-    val slug = seriesPath.trim().trimStart('/').removePrefix("series/").trim('/')
+    val clean = seriesPath.trim().trimStart('/')
+    if (!clean.startsWith("series/")) return emptyList()
+    val slug = clean.removePrefix("series/").trim('/')
     if (slug.isBlank()) return emptyList()
     val candidates = mutableListOf("episodios/$slug-temporada-1-episodio-1/")
     val withoutYear = slug.replace(Regex("""-(?:19|20)\d{2}$"""), "")
