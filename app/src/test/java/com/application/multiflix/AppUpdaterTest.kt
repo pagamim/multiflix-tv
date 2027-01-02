@@ -1,6 +1,6 @@
 package com.application.multiflix
 
-import com.application.multiflix.update.LOCALIZED_NOTES_PATTERN
+import com.application.multiflix.update.LOCALIZED_NOTES_MARKER
 import com.application.multiflix.update.parseLatestRelease
 import com.application.multiflix.update.parseReleaseNotes
 import org.junit.Assert.assertEquals
@@ -93,21 +93,27 @@ class AppUpdaterTest {
     }
 
     @Test
-    fun localizedNotesPatternEscapesEveryBraceForAndroidRegex() {
-        // Android ICU rejects an unescaped closing brace; the JVM unit-test regex engine accepts it,
-        // so guard the pattern text directly (this bug crashed the TV app at startup / update check).
-        var index = 0
-        while (index < LOCALIZED_NOTES_PATTERN.length) {
-            val c = LOCALIZED_NOTES_PATTERN[index]
-            if (c == '}' || c == '{') {
-                assertTrue(
-                    "brace at index $index must be escaped: $LOCALIZED_NOTES_PATTERN",
-                    index > 0 && LOCALIZED_NOTES_PATTERN[index - 1] == '\\'
-                )
-            }
-            index++
-        }
-        assertTrue(LOCALIZED_NOTES_PATTERN.contains("}"))
+    fun localizedNotesAreCutWithPlainStringOpsAndNeverThrow() {
+        // The hidden MF_NOTES_JSON block is read with plain string operations, not a regex:
+        // Android's ICU engine rejected a bare closing brace in the old pattern and crashed the
+        // app / update check on the TV while the JVM tests passed. Keep the pattern-free contract.
+        val body = """
+            ### Corrigido
+            - Nota em português.
+
+            <!-- MF_NOTES_JSON
+            {"pt":["Nota com {chaves} no texto.","Segunda nota."],"en":["Note with {braces} in the text.","Second note."]}
+            -->
+        """.trimIndent()
+        val notes = parseReleaseNotes(body)
+        assertEquals(2, notes.size)
+        assertEquals("Nota com {chaves} no texto.", notes[0].pt)
+        assertEquals("Note with {braces} in the text.", notes[0].en)
+        assertEquals("MF_NOTES_JSON", LOCALIZED_NOTES_MARKER)
+        // Any malformed or partial body must return a list, never throw.
+        assertTrue(parseReleaseNotes("<!-- MF_NOTES_JSON {\"pt\":[\"a\"\n- fallback nota").isNotEmpty())
+        assertTrue(parseReleaseNotes("").isEmpty())
+        assertTrue(parseReleaseNotes("<!-- MF_NOTES_JSON -->").isEmpty())
     }
 
     @Test

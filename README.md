@@ -16,6 +16,11 @@ play in the app's native player (Media3 ExoPlayer); channels that the source
 serves only as an external player page open that page's player inside the same
 app screen, with the rest of the page hidden and native overlay controls.
 
+## v1.2.16 — Safer updater parsing (2027-01-02)
+
+- The update check no longer uses a regex for the hidden release-notes block and never throws while parsing release data; an error while reading notes falls back to plain notes instead of failing the update.
+- Release: https://github.com/pagamim/multiflix-tv/releases/tag/v1.2.16
+
 ## v1.2.15 — Fix for the update check error on some TVs (2027-01-01)
 
 - Fixed an error in the in-app update check on some TVs (the hidden release-notes pattern used an unescaped brace that Android's regex engine rejects); checking for updates works again.
