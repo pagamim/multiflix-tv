@@ -19,7 +19,7 @@ app screen, with the rest of the page hidden and native overlay controls.
 ## v1.2.15 — Fix for the update check error on some TVs (2027-01-01)
 
 - Fixed an error in the in-app update check on some TVs (the hidden release-notes pattern used an unescaped brace that Android's regex engine rejects); checking for updates works again.
-- Release: https://github.com/pagamim/multiflix-tv/releases/tag/v1.2.15
+- Release APK: `docs/multiflix-tv.apk` (versionCode 10215, versionName 1.2.15, signed with the MultiFlix release key, SHA-256 `3fcb0fe491c1a9c11f883f4ca9597f7f4edfdb47f64b7c366690b3e795a2779c`); GitHub release: https://github.com/pagamim/multiflix-tv/releases/tag/v1.2.15
 
 ## v1.2.14 — Update notes language and series episode fixes (2027-01-01)
 
