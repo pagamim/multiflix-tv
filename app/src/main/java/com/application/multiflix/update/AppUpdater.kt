@@ -73,18 +73,29 @@ sealed interface UpdateState {
 }
 
 private val releaseJson = Json { ignoreUnknownKeys = true; isLenient = true }
-private val apkAssetRegex = Regex("""multiflix-tv-(\d+)\.apk""")
-private val fixedApkAssetName = "multiflix-tv.apk"
-private val releaseTagRegex = Regex("""^[vV](\d+)\.(\d+)\.(\d+)(?:[-+].*)?$""")
-private val devReleaseTagRegex = Regex("""^dev-(\d+)$""")
+private const val fixedApkAssetName = "multiflix-tv.apk"
 private const val devApkAssetName = "multiflix-dev.apk"
 
+// Patterns used by the updater are built inside runCatching on every call (never in a
+// top-level/class initializer): a bad pattern is a bug, but it must never crash the app
+// or make the update check fail for clients in the field (fix channel).
+private fun apkAssetRegex(): Regex = Regex("""multiflix-tv-(\d+)\.apk""")
+private fun releaseTagRegex(): Regex = Regex("""^[vV](\d+)\.(\d+)\.(\d+)(?:[-+].*)?$""")
+private fun devReleaseTagRegex(): Regex = Regex("""^dev-(\d+)$""")
+
+private fun regexMatchWhole(pattern: (() -> Regex), text: String): MatchResult? =
+    runCatching { pattern().matchEntire(text) }.getOrNull()
+
 /** Version code of a release tag like v1.2.7 (same rule as the CI workflow). */
-internal fun versionCodeFromTag(tag: String): Int? {
-    val match = releaseTagRegex.matchEntire(tag.trim()) ?: return null
-    val major = match.groupValues[1].toIntOrNull() ?: return null
-    val minor = match.groupValues[2].toIntOrNull() ?: return null
-    val patch = match.groupValues[3].toIntOrNull() ?: return null
+internal fun versionCodeFromTag(tag: String): Int? = runCatching {
+    versionCodeFromTagUnsafe(tag)
+}.getOrNull()
+
+private fun versionCodeFromTagUnsafe(tag: String): Int? {
+    val match = regexMatchWhole(::releaseTagRegex, tag.trim()) ?: return null
+    val major = match.groupValues.getOrNull(1)?.toIntOrNull() ?: return null
+    val minor = match.groupValues.getOrNull(2)?.toIntOrNull() ?: return null
+    val patch = match.groupValues.getOrNull(3)?.toIntOrNull() ?: return null
     return major * 10_000 + minor * 100 + patch
 }
 
@@ -93,14 +104,18 @@ internal fun versionCodeFromTag(tag: String): Int? {
  * its version from the release tag; older assets named multiflix-tv-<versionCode>.apk are
  * still accepted. The sha256 digest of the asset is used when GitHub provides it.
  */
-internal fun parseLatestRelease(raw: String): ReleaseInfo? {
+internal fun parseLatestRelease(raw: String): ReleaseInfo? = runCatching {
+    parseLatestReleaseUnsafe(raw)
+}.getOrNull()
+
+private fun parseLatestReleaseUnsafe(raw: String): ReleaseInfo? {
     val release = runCatching { releaseJson.decodeFromString<GitHubRelease>(raw) }.getOrNull() ?: return null
     if (release.draft || release.prerelease) return null
     val tagCode = versionCodeFromTag(release.tag_name)
     val best = release.assets.mapNotNull { asset ->
         val code = when {
             asset.name == fixedApkAssetName -> tagCode
-            else -> apkAssetRegex.matchEntire(asset.name)?.groupValues?.get(1)?.toIntOrNull()
+            else -> regexMatchWhole(::apkAssetRegex, asset.name)?.groupValues?.getOrNull(1)?.toIntOrNull()
         } ?: return@mapNotNull null
         code to asset
     }.maxByOrNull { it.first } ?: return null
@@ -132,13 +147,17 @@ private fun assetSha256(asset: ReleaseAsset): String? = asset.digest
  * prereleases tagged dev-<versionCode> with a fixed multiflix-dev.apk asset, so they never
  * replace the production release returned by releases/latest.
  */
-internal fun parseLatestDevRelease(raw: String): ReleaseInfo? {
+internal fun parseLatestDevRelease(raw: String): ReleaseInfo? = runCatching {
+    parseLatestDevReleaseUnsafe(raw)
+}.getOrNull()
+
+private fun parseLatestDevReleaseUnsafe(raw: String): ReleaseInfo? {
     val releases = runCatching { releaseJson.decodeFromString<List<GitHubRelease>>(raw) }.getOrNull()
         ?: return null
     return releases.mapNotNull { release ->
         if (release.draft || !release.prerelease) return@mapNotNull null
         val tag = release.tag_name.trim()
-        val code = devReleaseTagRegex.matchEntire(tag)?.groupValues?.get(1)?.toIntOrNull()
+        val code = regexMatchWhole(::devReleaseTagRegex, tag)?.groupValues?.getOrNull(1)?.toIntOrNull()
             ?: return@mapNotNull null
         if (code <= 0) return@mapNotNull null
         val apk = release.assets.firstOrNull { it.name == devApkAssetName }
@@ -161,23 +180,22 @@ internal fun parseLatestDevRelease(raw: String): ReleaseInfo? {
     }.maxByOrNull { it.versionCode }
 }
 
-private val markdownLinkRegex = Regex("""\[([^\]]+)]\(([^)]+)\)""")
+private fun markdownLinkRegex(): Regex = Regex("""\[([^\]]+)]\(([^)]+)\)""")
 
-private fun cleanReleaseLine(line: String): String = line
-    .replace(markdownLinkRegex, "$1")
-    .replace("**", "")
-    .replace("__", "")
-    .replace("`", "")
-    .trim()
+private fun cleanReleaseLine(line: String): String = runCatching {
+    line.replace(markdownLinkRegex(), "$1")
+        .replace("**", "")
+        .replace("__", "")
+        .replace("`", "")
+        .trim()
+}.getOrElse { line.trim() }
 
 /**
- * Pattern text for the hidden MF_NOTES_JSON block. Every brace is escaped on purpose:
- * Android's ICU regex engine (used on the TV) rejects a bare closing brace with
- * PatternSyntaxException, while the desktop JVM used by unit tests accepts it.
+ * Where the hidden MF_NOTES_JSON block starts. The block itself is cut with plain string
+ * operations (indexOf/lastIndexOf), not a regex: a pattern error must never break the
+ * updater or the app (the update check is the only fix channel for clients in the field).
  */
-internal const val LOCALIZED_NOTES_PATTERN = """<!--\s*MF_NOTES_JSON\s*(\{.*?\})\s*-->"""
-
-private val localizedNotesRegex = Regex(LOCALIZED_NOTES_PATTERN, RegexOption.DOT_MATCHES_ALL)
+internal const val LOCALIZED_NOTES_MARKER = "MF_NOTES_JSON"
 
 /**
  * Turns the release body written by the GitHub workflow into short changelog bullets.
@@ -185,8 +203,27 @@ private val localizedNotesRegex = Regex(LOCALIZED_NOTES_PATTERN, RegexOption.DOT
  * bullet lines and their continuation lines are joined; headings and the APK signature
  * footer are ignored. Plain single-line bodies are kept as one note.
  */
-internal fun parseReleaseNotes(body: String): List<ChangelogItem> {
-    val localized = localizedNotesRegex.find(body)?.groupValues?.get(1)?.let { raw ->
+internal fun parseReleaseNotes(body: String): List<ChangelogItem> = runCatching {
+    parseReleaseNotesUnsafe(body)
+}.getOrElse { emptyList() }
+
+/** Extracts the JSON text between the marker comment and its closing comment, or null. */
+private fun localizedNotesJson(body: String): String? {
+    val markerIndex = body.indexOf(LOCALIZED_NOTES_MARKER)
+    if (markerIndex < 0) return null
+    val commentStart = body.lastIndexOf("<!--", markerIndex)
+    if (commentStart < 0) return null
+    val commentEnd = body.indexOf("-->", markerIndex)
+    if (commentEnd < 0) return null
+    val contentStart = body.indexOf('{', markerIndex)
+    if (contentStart < 0 || contentStart > commentEnd) return null
+    val contentEnd = body.lastIndexOf('}', commentEnd)
+    if (contentEnd <= contentStart) return null
+    return body.substring(contentStart, contentEnd + 1)
+}
+
+private fun parseReleaseNotesUnsafe(body: String): List<ChangelogItem> {
+    val localized = localizedNotesJson(body)?.let { raw ->
         runCatching { releaseJson.decodeFromString<LocalizedReleaseNotes>(raw) }.getOrNull()
     }
     if (localized != null) {
@@ -201,7 +238,7 @@ internal fun parseReleaseNotes(body: String): List<ChangelogItem> {
             }
         }
     }
-    val visibleBody = body.replace(Regex("""(?s)<!--.*?-->"""), "")
+    val visibleBody = runCatching { body.replace(Regex("""(?s)<!--.*?-->"""), "") }.getOrElse { body }
     val items = mutableListOf<String>()
     var current: StringBuilder? = null
     fun flush() {
@@ -295,7 +332,10 @@ class AppUpdater(
             if (response.code == 404) return@withContext null
             if (!response.isSuccessful) error("HTTP ${response.code}")
             val body = response.body?.string().orEmpty()
-            if (devBuild) parseLatestDevRelease(body) else parseLatestRelease(body)
+            // Any parsing/pattern error must not abort the update check: fall back to no release.
+            runCatching {
+                if (devBuild) parseLatestDevRelease(body) else parseLatestRelease(body)
+            }.getOrNull()
         }
     }
 
