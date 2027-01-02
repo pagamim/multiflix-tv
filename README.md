@@ -19,7 +19,7 @@ app screen, with the rest of the page hidden and native overlay controls.
 ## v1.2.16 — Safer updater parsing (2027-01-02)
 
 - The update check no longer uses a regex for the hidden release-notes block and never throws while parsing release data; an error while reading notes falls back to plain notes instead of failing the update.
-- Release: https://github.com/pagamim/multiflix-tv/releases/tag/v1.2.16
+- Release APK: `docs/multiflix-tv.apk` (versionCode 10216, versionName 1.2.16, signed with the MultiFlix release key, SHA-256 `319b08d2d236e2d8d184455c6daa4c7ec5921280e97bbb504ec252d7ec3fa130`); GitHub release: https://github.com/pagamim/multiflix-tv/releases/tag/v1.2.16
 
 ## v1.2.15 — Fix for the update check error on some TVs (2027-01-01)
 
